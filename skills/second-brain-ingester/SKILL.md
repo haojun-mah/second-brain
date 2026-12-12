@@ -536,7 +536,8 @@ directly. Do not assume — check `VAULT_BACKEND` before reaching for a local pa
 
 **On the remote OCR backend, `--json` carries no per-region detail.** The SoCLaaS model
 returns one whole transcript, so `vault_ocr.py` emits a single region with `"score": 1.0` and
-`"box": null`, and `--min-score` filters nothing. Do not report a confidence or a bounding
+`"box": null`, and `--min-score` is ignored (nothing is filtered). Do not report a
+confidence or a bounding
 box from that output, and do not assume a high score means a clean read — judge the text.
 
 **A page that looks truncated may be a faithful copy.** Before filing truncation as a bug, read

@@ -327,6 +327,27 @@ def test_unreachable_endpoint_is_an_error():
 
 
 # --------------------------------------------------------------------------- CLI wiring
+def test_cli_remote_ignores_min_score():
+    """--min-score must not drop the single synthetic region, even above 1.0."""
+    argv = sys.argv
+    stdout = io.StringIO()
+    with image_file() as image:
+        try:
+            sys.argv = [
+                "vault_ocr.py", "--local", image, "--json", "--min-score", "1.5",
+            ]
+            with env(SECOND_BRAIN_OCR_BACKEND="soclaas", SOCLAAS_API_KEY="tok"):
+                stderr = contextlib.redirect_stderr(io.StringIO())
+                with contextlib.redirect_stdout(stdout), stderr, fake_urlopen(
+                    chat_body("1. Two Sum")
+                ):
+                    code = vault_ocr.main()
+        finally:
+            sys.argv = argv
+    assert code == 0
+    assert json.loads(stdout.getvalue()) == [{"text": "1. Two Sum", "score": 1.0, "box": None}]
+
+
 def test_cli_remote_without_key_exits_before_ocr():
     """--local on the soclaas backend with no key must exit 1 naming SOCLAAS_API_KEY.
 

@@ -24,8 +24,8 @@ What --json means on each backend:
     soclaas  The model returns one whole transcript, not per-region results. --json
              therefore emits exactly ONE element with "score": 1.0 and "box": null.
              There is no real per-region confidence or geometry, and none is invented.
-             For the same reason --min-score filters nothing on this backend: the single
-             synthetic score is 1.0, which passes any threshold at or below 1.0.
+             For the same reason --min-score is ignored on this backend: filtering on a
+             placeholder confidence would be meaningless, so no region is ever dropped.
 
 Local setup:
     python3 -m venv ~/.second-brain/ocrvenv
@@ -361,8 +361,8 @@ def main() -> int:
             "           SOCLAAS_API_KEY; optional SOCLAAS_BASE_URL, SECOND_BRAIN_OCR_MODEL.\n"
             "\n"
             "On the soclaas backend --json emits one region with score 1.0 and box null:\n"
-            "the remote model has no per-region confidence or boxes, and --min-score\n"
-            "therefore filters nothing.\n"
+            "the remote model has no per-region confidence or boxes. Boxes are never faked,\n"
+            "and --min-score is ignored because filtering on a placeholder is meaningless.\n"
         ),
     )
     parser.add_argument("vault_path", nargs="?", help="Image path relative to the vault root")
@@ -382,7 +382,8 @@ def main() -> int:
         default=0.0,
         help=(
             "Drop regions below this confidence (default: keep all). Local backend only in "
-            "practice: the soclaas backend has no per-region score, so nothing is filtered."
+            "practice: the soclaas backend has no per-region score, so the threshold is "
+            "ignored and nothing is filtered."
         ),
     )
     args = parser.parse_args()
@@ -453,6 +454,8 @@ def main() -> int:
             except OSError:
                 pass
 
+    # On the remote backend the score is a placeholder, so a threshold would be
+    # meaningless: --min-score is deliberately ignored rather than "applied" to a fake 1.0.
     if remote is None and args.min_score > 0:
         regions = [r for r in regions if r["score"] >= args.min_score]
 

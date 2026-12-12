@@ -185,7 +185,8 @@ Everything above is about RapidOCR on the local backend. With
 failure shapes change:
 
 - **No per-region confidence, no boxes.** `--json` returns one element with `score: 1.0` and
-  `box: null`. Those are placeholders. `--min-score` filters nothing. Never quote a confidence
+  `box: null`. Those are placeholders. `--min-score` is ignored (nothing is filtered).
+  Never quote a confidence
   or a coordinate from that output.
 - **Truncation may look different.** A large problem statement can arrive as a tidy summary
   of the sections instead of a mid-sentence cut. Treat *any* prose that reads like commentary

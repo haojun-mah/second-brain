@@ -486,7 +486,8 @@ transcription. It never silently falls back to local.
 `--json` still emits an array of `{"text", "score", "box"}`, but the remote model returns
 one whole transcript rather than per-region results: you get a single element with
 `"score": 1.0` and `"box": null`. Those are placeholders, not measurements, and
-`--min-score` filters nothing on this backend.
+`--min-score` is ignored on this backend — it filters nothing, because filtering on a
+placeholder score would be meaningless.
 
 Skip both if you never drop images. The ingester degrades gracefully — it logs the failure
 and keeps the `![[...]]` embed intact.
