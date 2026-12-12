@@ -42,7 +42,19 @@ cd webpage && npm install && cd ..
 
 # Helper scripts
 python3 -m venv .venv && . .venv/bin/activate
-pip install rapidocr-onnxruntime   # only if you're touching OCR
+pip install rapidocr-onnxruntime   # only if you're touching local OCR
+```
+
+That last line is the dependency for the **default** OCR backend
+(`SECOND_BRAIN_OCR_BACKEND=local`). The optional remote backend
+(`SECOND_BRAIN_OCR_BACKEND=soclaas`, see
+[docs/SETUP.md](docs/SETUP.md#optional-ocr-support)) needs nothing installed — it is Python
+stdlib only (`urllib`, `base64`, `json`) and must stay that way. Both backends live in
+`scripts/vault_ocr.py`; tests for the remote path are in
+`tests/test_vault_ocr_backend.py` and run without pytest or network:
+
+```bash
+python3 tests/test_vault_ocr_backend.py
 ```
 
 You'll need a working `.env` to exercise anything end-to-end. See

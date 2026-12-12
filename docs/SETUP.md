@@ -443,8 +443,13 @@ second-brain-query       Query agent for the second-brain Obsidian vault...
 
 ### Optional: OCR support
 
-The ingester reads screenshots by downloading them from the vault and running RapidOCR
-locally. That needs its own virtualenv:
+The ingester reads screenshots by downloading them from the vault and OCRing them. There
+are two backends, chosen with `SECOND_BRAIN_OCR_BACKEND`; **`local` is the default** and
+nothing about the remote one activates unless you set that variable to `soclaas`.
+
+#### Local backend (default) — the image never leaves your machine
+
+RapidOCR runs the recognition on your own CPU inside a dedicated virtualenv:
 
 ```bash
 python3 -m venv "$HOME/.second-brain/ocrvenv"
@@ -454,10 +459,36 @@ python3 -m venv "$HOME/.second-brain/ocrvenv"
 Then set in `.env`:
 
 ```bash
+SECOND_BRAIN_OCR_BACKEND=local
 SECOND_BRAIN_OCR_VENV=$HOME/.second-brain/ocrvenv
 ```
 
-Skip this if you never drop images. The ingester degrades gracefully — it logs the failure
+No network call is made for OCR; the only traffic is the vault download itself.
+
+#### Remote backend (opt-in) — the image is sent to SoCLaaS
+
+If you have your own SoCLaaS token and would rather use a larger vision model, point the
+script at it. **This sends the screenshot bytes to `SOCLAAS_BASE_URL`, so it is not a
+private path.** Set `local` (or leave the variable unset) to go back.
+
+```bash
+SECOND_BRAIN_OCR_BACKEND=soclaas
+SOCLAAS_API_KEY=your_own_soclaas_token
+SOCLAAS_BASE_URL=https://soclaas-api.comp.nus.edu.sg/v1   # default
+SECOND_BRAIN_OCR_MODEL=qwen3-vl:32b                        # default
+```
+
+The remote path is Python stdlib only — install nothing, and rapidocr does not need to be
+present. It fails loudly (non-zero exit, message naming the variable or HTTP status) if the
+token is missing, the endpoint errors, or the model answers with prose instead of a
+transcription. It never silently falls back to local.
+
+`--json` still emits an array of `{"text", "score", "box"}`, but the remote model returns
+one whole transcript rather than per-region results: you get a single element with
+`"score": 1.0` and `"box": null`. Those are placeholders, not measurements, and
+`--min-score` filters nothing on this backend.
+
+Skip both if you never drop images. The ingester degrades gracefully — it logs the failure
 and keeps the `![[...]]` embed intact.
 
 ---
