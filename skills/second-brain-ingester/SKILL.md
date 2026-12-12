@@ -400,10 +400,12 @@ Downloads the image from the vault and runs OCR. With the default backend
 (`SECOND_BRAIN_OCR_BACKEND=local`) that is RapidOCR on your own machine and nothing leaves
 your machine. With `SECOND_BRAIN_OCR_BACKEND=soclaas` the image is sent to the SoCLaaS
 endpoint named by `SOCLAAS_BASE_URL` — that path is opt-in and not private.
-Use `--json` for structured output with confidence scores, or `--local` for a file already on
-disk. On the OneDrive backend the download goes through `scripts/_graph.py`; on GitHub or
-local, stage the image with `mcp_vault_read_note` (it is text-only, so for binaries read the
-file from `SECOND_BRAIN_VAULT` if the vault is also on disk) and pass `--local`.
+Use `--json` for structured output, which carries real per-region confidence scores on the
+local backend only — see the remote-backend caveat under OCR pitfalls below — or `--local` for
+a file already on disk. On the OneDrive backend the download goes through `scripts/_graph.py`;
+on GitHub or local, stage the image with `mcp_vault_read_note` (it is text-only, so for
+binaries read the file from `SECOND_BRAIN_VAULT` if the vault is also on disk) and pass
+`--local`.
 
 If image extraction fails (script error, download failure, model error), **do not block the
 rest of the note**. Log the failure in `wiki/log.md`, leave the `![[...]]` embed as-is in the
@@ -536,9 +538,9 @@ directly. Do not assume — check `VAULT_BACKEND` before reaching for a local pa
 
 **On the remote OCR backend, `--json` carries no per-region detail.** The SoCLaaS model
 returns one whole transcript, so `vault_ocr.py` emits a single region with `"score": 1.0` and
-`"box": null`, and `--min-score` is ignored (nothing is filtered). Do not report a
-confidence or a bounding
-box from that output, and do not assume a high score means a clean read — judge the text.
+`"box": null`, and `--min-score` is ignored (nothing is filtered). Do not report a confidence
+or a bounding box from that output, and do not assume a high score means a clean read — judge
+the text.
 
 **A page that looks truncated may be a faithful copy.** Before filing truncation as a bug, read
 the source. If the source is truncated too, the page is correct (Rules 6 and 9 forbid
