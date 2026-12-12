@@ -396,11 +396,16 @@ attachment folder.
 python3 scripts/vault_ocr.py "sources/assets/<image-filename>"
 ```
 
-Downloads the image from the vault and runs RapidOCR locally. Nothing leaves your machine.
-Use `--json` for structured output with confidence scores, or `--local` for a file already on
-disk. On the OneDrive backend the download goes through `scripts/_graph.py`; on GitHub or
-local, stage the image with `mcp_vault_read_note` (it is text-only, so for binaries read the
-file from `SECOND_BRAIN_VAULT` if the vault is also on disk) and pass `--local`.
+Downloads the image from the vault and runs OCR. With the default backend
+(`SECOND_BRAIN_OCR_BACKEND=local`) that is RapidOCR on your own machine and nothing leaves
+your machine. With `SECOND_BRAIN_OCR_BACKEND=soclaas` the image is sent to the SoCLaaS
+endpoint named by `SOCLAAS_BASE_URL` — that path is opt-in and not private.
+Use `--json` for structured output, which carries real per-region confidence scores on the
+local backend only — see the remote-backend caveat under OCR pitfalls below — or `--local` for
+a file already on disk. On the OneDrive backend the download goes through `scripts/_graph.py`;
+on GitHub or local, stage the image with `mcp_vault_read_note` (it is text-only, so for
+binaries read the file from `SECOND_BRAIN_VAULT` if the vault is also on disk) and pass
+`--local`.
 
 If image extraction fails (script error, download failure, model error), **do not block the
 rest of the note**. Log the failure in `wiki/log.md`, leave the `![[...]]` embed as-is in the
@@ -501,10 +506,13 @@ directive is part of the writer's voice and stays verbatim (Rules 2 and 10). Do 
 it by generating invented content into the wiki (Rule 6). Surface the outstanding ask in your
 run report so the owner sees a to-do was captured but not actioned.
 
-**OCR is lossy in specific, predictable ways.** RapidOCR reads `10^5` as `105`, `0` as `O`,
-drops leading minus signs from negative bounds, and mangles chained comparisons
-(`0 <= nums[i] <= 100` becomes `0 c= nums [i] = 100`). It also truncates mid-sentence without
-signalling failure — exit code 0 does not mean complete extraction.
+**OCR is lossy in specific, predictable ways.** On the local RapidOCR backend it reads `10^5`
+as `105`, `0` as `O`, drops leading minus signs from negative bounds, and mangles chained
+comparisons (`0 <= nums[i] <= 100` becomes `0 c= nums [i] = 100`). The remote SoCLaaS backend
+trades those glyph errors for a different risk: it can answer with commentary or a refusal
+instead of a transcription, which `vault_ocr.py` rejects with a non-zero exit rather than
+writing prose into a page. Either backend can truncate mid-sentence without signalling
+failure — exit code 0 does not mean complete extraction.
 - Keep partial text verbatim and mark the cut with
   `... (screenshot extraction cut off here — see the embedded image for the remainder)`.
 - Never invent the remainder. The embed is the ground truth.
@@ -527,6 +535,12 @@ files live only in the remote store: vision tools and local file reads on a sync
 `vault_ocr.py` downloads from the OneDrive backend itself, so the OCR output is your
 inspection channel there. With the local backend the files are on disk and vision tools work
 directly. Do not assume — check `VAULT_BACKEND` before reaching for a local path.
+
+**On the remote OCR backend, `--json` carries no per-region detail.** The SoCLaaS model
+returns one whole transcript, so `vault_ocr.py` emits a single region with `"score": 1.0` and
+`"box": null`, and `--min-score` is ignored (nothing is filtered). Do not report a confidence
+or a bounding box from that output, and do not assume a high score means a clean read — judge
+the text.
 
 **A page that looks truncated may be a faithful copy.** Before filing truncation as a bug, read
 the source. If the source is truncated too, the page is correct (Rules 6 and 9 forbid

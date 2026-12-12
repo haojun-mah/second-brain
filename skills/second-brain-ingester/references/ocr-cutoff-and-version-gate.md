@@ -1,5 +1,9 @@
 # OCR Cut-Off Shapes and the Version Gate
 
+**This reference describes the local OCR backend** (`SECOND_BRAIN_OCR_BACKEND=local`, the
+default), which is RapidOCR running on this machine. The remote `soclaas` backend produces
+different failure shapes — see the note at the end and the OCR pitfalls in `SKILL.md`.
+
 What RapidOCR actually does to a screenshot of a problem statement, and how to decide what to
 fill from a canonical source versus what to keep verbatim.
 
@@ -171,3 +175,26 @@ For every screenshot-based problem note:
 
 Step 4 is cheap and catches the errors that matter. Skip it only when the extraction is
 trivially short and complete.
+
+---
+
+## 6. The remote backend behaves differently
+
+Everything above is about RapidOCR on the local backend. With
+`SECOND_BRAIN_OCR_BACKEND=soclaas` the image goes to a remote vision model instead, and the
+failure shapes change:
+
+- **No per-region confidence, no boxes.** `--json` returns one element with `score: 1.0` and
+  `box: null`. Those are placeholders. `--min-score` is ignored (nothing is filtered). Never
+  quote a confidence or a coordinate from that output.
+- **Truncation may look different.** A large problem statement can arrive as a tidy summary
+  of the sections instead of a mid-sentence cut. Treat *any* prose that reads like commentary
+  as suspect and re-check against the screenshot, which stays embedded.
+- **Superscripts and operators may survive better** — `10^5` and `<=` often come through
+  intact — but do not assume it. Step 4 (fetch canonical, diff the constraints) is still the
+  cheap check that catches the errors that matter.
+- **Refusals and commentary are rejected, not recorded.** If the model answers "I'm sorry, I
+  cannot ...", `vault_ocr.py` exits non-zero and writes nothing. That is a failed extraction,
+  handled like any other OCR failure: log it, keep the embed, move on.
+- **Privacy differs.** The local backend never sends the image off the machine; the remote
+  backend does, to `SOCLAAS_BASE_URL`. Do not describe remote OCR as private.

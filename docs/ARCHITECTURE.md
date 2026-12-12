@@ -373,7 +373,7 @@ you paste a LeetCode screenshot into Obsidian and save the note to _inbox/
   └─ ingester
        ├─ detects ![[Pasted image 20260527203635.png]]
        ├─ downloads the image from sources/assets/ via Graph
-       ├─ OCRs it locally (RapidOCR)
+       ├─ OCRs it: local RapidOCR (default) or the opt-in SoCLaaS backend
        ├─ detects LeetCode patterns → coding-interview path
        ├─ writes wiki/coding-interview/<Title>.md
        │    # Title
@@ -387,8 +387,11 @@ you paste a LeetCode screenshot into Obsidian and save the note to _inbox/
        └─ moves source → sources/coding/
 ```
 
-The OCR step is best-effort. RapidOCR mangles superscripts (`10^5` → `105`), drops minus
-signs, and truncates mid-example. The skill's guidance is: keep partial extractions verbatim,
+The OCR step is best-effort, and the backend is pluggable: `SECOND_BRAIN_OCR_BACKEND=local`
+(the default) runs RapidOCR on your own machine and never sends the image anywhere, while
+`SECOND_BRAIN_OCR_BACKEND=soclaas` sends it to a remote vision model with your own token. The
+local backend mangles superscripts (`10^5` → `105`), drops minus signs, and truncates
+mid-example. The skill's guidance is: keep partial extractions verbatim,
 mark the cut with `...`, never invent the remainder, and cross-check the constraints block
 against a canonical statement when the OCR is ambiguous. The screenshot stays embedded in the
 page precisely so the ground truth remains visible next to the imperfect extraction.

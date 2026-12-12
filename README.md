@@ -149,6 +149,12 @@ each file, extracts text from screenshots via OCR, fetches and summarises URLs, 
 pages, updates the index, appends to the log, moves the source to its permanent bucket, and
 records the whole thing in `.meta/processed.json`.
 
+**OCR is local by default.** With the default OCR backend (`SECOND_BRAIN_OCR_BACKEND=local`),
+images never leave your machine: RapidOCR reads the screenshot on your own CPU and makes no
+network call. The optional remote backend (`SECOND_BRAIN_OCR_BACKEND=soclaas`) sends the image
+to SoCLaaS with your own token, so that privacy guarantee covers the local backend only.
+See [docs/SETUP.md](docs/SETUP.md#optional-ocr-support).
+
 **Linter** (`second-brain-linter`) — the auditor. Weekly. Ten checks: orphan pages, broken
 wikilinks, malformed frontmatter, uncited pages, stale pages, overlong pages, potential
 contradictions, duplicates, under-connected pages, and dropped image embeds. Fixes only
@@ -226,6 +232,7 @@ second-brain/
     ├── healthcheck.sh         ← verify token, layout, build
     ├── get_refresh_token.py   ← device-code flow to capture MS_REFRESH_TOKEN
     └── vault_ocr.py           ← download an image from the vault and OCR it
+                                 (local RapidOCR by default, SoCLaaS opt-in)
 ```
 
 ---
