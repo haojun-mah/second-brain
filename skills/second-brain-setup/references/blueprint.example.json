@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "mode": "fresh",
+  "generated_from": "answers",
+  "storage": {
+    "provider": "local",
+    "vault_root": "",
+    "creds": {
+      "env_keys": ["VAULT_LOCAL_PATH"]
+    },
+    "settings": {
+      "vault_local_path": "/tmp/second-brain-vault"
+    }
+  },
+  "model": {
+    "provider": "soclaas",
+    "base_url": "https://soclaas-api.comp.nus.edu.sg/v1",
+    "default_model": "qwen3.8:27b",
+    "api_key_env": "SOCLAAS_API_KEY"
+  },
+  "agenthost": {
+    "provider": "hermes",
+    "home": "~/.hermes",
+    "skills_dir": "~/.hermes/skills"
+  },
+  "ocr": {
+    "backend": "local",
+    "venv": "~/.second-brain/ocrvenv"
+  },
+  "vault": {
+    "path": "/tmp/second-brain-vault",
+    "scaffolded": false
+  },
+  "cron": {
+    "ingester": "*/30 * * * *",
+    "linter": "0 3 * * 0"
+  },
+  "created_at": "2026-12-18T00:00:00Z"
+}

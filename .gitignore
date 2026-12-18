@@ -27,6 +27,7 @@ venv/
 ocrvenv/
 
 # ---- Runtime state & logs --------------------------------------------------
+.setup-wizard/
 *.log
 logs/
 *.pid

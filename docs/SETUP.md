@@ -1,5 +1,9 @@
 # Setup
 
+> **One-command path:** start your agent in this repo and run **`/setup-second-brain`**
+> — the staged setup wizard asks one stage at a time, shows a plan, then wires and verifies
+> everything (or follow the manual steps below if you prefer to do it by hand).
+
 Everything you need to go from a fresh clone to a working second brain. Budget about
 **45 minutes** for the OneDrive track (most of it waiting on Azure's UI), **15 minutes**
 for GitHub, or **5 minutes** for local.

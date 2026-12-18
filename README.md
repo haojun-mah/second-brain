@@ -12,6 +12,21 @@ filing done by something that runs on a schedule.
 
 ## Quick start
 
+**One-command setup (wizard).** Start your agent in this repo and run
+
+```
+/setup-second-brain
+```
+
+The wizard asks one stage at a time (storage, model provider, agent host, OCR,
+credentials, vault location), shows a plan, then wires everything and verifies it with
+`healthcheck.sh`. It works with any SoCLaaS-compatible endpoint, OpenAI/Anthropic/Ollama,
+OneDrive, GitHub, or a local vault. You can also hand it a saved
+`.setup-wizard/blueprint.json` to reproduce a setup unattended. Prefer doing it by hand?
+The steps below are the manual path, and [docs/SETUP.md](docs/SETUP.md) walks through it.
+
+Manual path:
+
 ```bash
 git clone https://github.com/haojun-mah/second-brain.git && cd second-brain
 cp .env.example .env && $EDITOR .env          # pick a backend and fill in its credentials
@@ -242,11 +257,12 @@ second-brain/
 │   │   └── backends/          ← onedrive · github · local
 │   └── package.json
 │
-├── skills/                    ← the four Hermes skills
+├── skills/                    ← the four Hermes skills + the setup wizard
 │   ├── second-brain-hj/       ← orchestrator
 │   ├── second-brain-query/
 │   ├── second-brain-ingester/
-│   └── second-brain-linter/
+│   ├── second-brain-linter/
+│   └── second-brain-setup/    ← /setup-second-brain wizard (playbooks + blueprint/wiring scripts)
 │
 ├── vault-template/            ← empty vault scaffold plus the AGENTS.md contract
 │   ├── AGENTS.md
