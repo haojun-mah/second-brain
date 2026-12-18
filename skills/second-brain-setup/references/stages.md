@@ -195,8 +195,8 @@ provider's values at a time, in plain text. Rules:
 - The blueprint records only the env-key **names** (`storage.creds.env_keys`,
   `model.api_key_env`, `ocr` keys in `.env`).
 - OneDrive: walk the Azure app-registration steps (`storage-onedrive.md`), then run
-  `python3 scripts/get_refresh_token.py` for the device-code login and capture the
-  printed `MS_REFRESH_TOKEN` into `.env`.
+  `python3 scripts/get_refresh_token.py` for the device-code login and collect
+  and hold the printed `MS_REFRESH_TOKEN` (written to `.env` in stage 9 step 1).
 - GitHub: the PAT, repo (`owner/repo`), branch (`main`).
 - Local: the vault folder path (also `storage.settings.vault_local_path`).
 - Model: API key + base URL + model slug per the model playbook (model slug is not a

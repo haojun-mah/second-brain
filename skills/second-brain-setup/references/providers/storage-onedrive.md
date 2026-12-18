@@ -26,7 +26,8 @@ Ask in plain text, one at a time:
    `python3 scripts/get_refresh_token.py` (reads `MS_CLIENT_ID` / `MS_TENANT_ID` from
    `.env` or the environment). Tell the owner to open the printed
    `https://microsoft.com/devicelogin` URL, enter the code, sign in, accept the consent
-   screen. Capture the printed `MS_REFRESH_TOKEN=...` into `.env`; never echo it back.
+   screen. Collect and hold the printed `MS_REFRESH_TOKEN=...` for the stage-9 env write;
+   never echo it back.
 3. **Vault folder**: "What folder at the root of your OneDrive holds the vault?
    (recommended: `Obsidian`)" → `storage.vault_root`.
 

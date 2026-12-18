@@ -170,7 +170,8 @@ questions**. Instead:
 - OneDrive: walk the Azure app-registration steps from
   `references/providers/storage-onedrive.md` and run
   `python3 scripts/get_refresh_token.py` — the owner completes the browser device login.
-  Capture the printed `MS_REFRESH_TOKEN` into `.env`; do not paste it back into the chat.
+  Collect and hold the printed `MS_REFRESH_TOKEN` (do not paste it back into the chat);
+  it is written to `.env` in stage 9 step 1 with the other secrets.
 - GitHub: ask for the PAT and the repo (`owner/repo`) and branch.
 - Local: ask for the folder path.
 - Model: ask for the API key / base URL / model slug per the model playbook.
