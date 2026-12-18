@@ -12,8 +12,11 @@ Ask one question in plain text:
    (recommended: `$HOME/SecondBrainVault` if no existing vault was detected; else reuse the
    detected vault path)." Accept an absolute path (expand `~`).
 
-No credentials. Exact config keys: `VAULT_LOCAL_PATH`, optional `VAULT_ROOT` (leave
-empty; or the subfolder inside `VAULT_LOCAL_PATH` if the vault is nested).
+No credentials. Exact config keys: `VAULT_LOCAL_PATH`, and `VAULT_ROOT` — **empty for a
+flat vault** (the vault directory itself is the root; wired as `VAULT_ROOT: ""`) or the
+subfolder name inside `VAULT_LOCAL_PATH` when the vault is nested. Never leave
+`VAULT_ROOT` unset to mean "flat": the server's OneDrive-style default would nest the root
+under `Obsidian/`.
 
 ## Write
 
@@ -41,17 +44,19 @@ mcp_servers:
       - <abs path to repo>/mcp-vault/dist/index.js
     env:
       VAULT_BACKEND: "local"
+      VAULT_ROOT: ""
       VAULT_LOCAL_PATH: "<abs path to the vault>"
     timeout: 60
 ```
 
-First render the existing `SECOND_BRAIN_VAULT`/`VAULT_LOCAL_PATH` convention; if the owner
-keeps `VAULT_ROOT` non-empty for a nested vault, include
-`VAULT_ROOT: "<subfolder>"` as well.
+`wire_hermes.py` always writes `VAULT_ROOT` for local: `""` for a flat vault (the
+`VAULT_LOCAL_PATH` directory is the vault root) or `"<subfolder>"` when
+`storage.vault_root` names a nested folder — the wired root is then
+`<VAULT_LOCAL_PATH>/<subfolder>`.
 
 ### 4. Vault scaffold
 
-`python3 scripts/init_vault.py --dest "<vault path>"` — or let
+`python3 scripts/init_vault.py --local "<vault path>"` — or let
 `./scripts/bootstrap.sh --yes --vault-dir="<vault path>"` do it (it leaves a non-empty
 vault untouched). New vault → `vault.scaffolded = true` after scaffolding; an existing
 vault → already `true`.
@@ -73,6 +78,7 @@ vault → already `true`.
    backend check confirms `VAULT_LOCAL_PATH` exists and is a directory, and the vault
    layout has `AGENTS.md`, `sources/`, `wiki/`, `.meta/`.
 2. `hermes mcp list` → the `vault` server shows **8 tools**; or `node
-   mcp-vault/dist/index.js` prints `[local] MCP server started with 8 tools`.
+   mcp-vault/dist/index.js` prints `[vault] MCP server started with 8 tools over backend
+   "local" (local <path>)` — `<path>` must be the real vault root, not `<path>/Obsidian`.
 3. Manual test: drop a file into `<vault path>/sources/_inbox/` and run the ingester once
    (from Hermes or a manual agent run) — a wiki page appears under `wiki/`.

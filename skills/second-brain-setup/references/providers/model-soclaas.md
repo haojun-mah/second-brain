@@ -88,14 +88,14 @@ appears in `config.yaml` — only the `${VAR}` template.
 
    ```bash
    set -a; . ./.env; set +a
+   KEY_ENV=SOCLAAS_API_KEY   # or the blueprint's model.api_key_env name
    curl -sS -o /tmp/models.json -w '%{http_code}\n' \
-     -H "Authorization: Bearer ${!SOCLAAS_API_KEY_ENV}" \
-     "${SOCLAAS_BASE_URL}/models"
+     -H "Authorization: Bearer ${!KEY_ENV}" \
+     "${SOCLAAS_BASE_URL:-https://soclaas-api.comp.nus.edu.sg/v1}/models"
    head -c 400 /tmp/models.json
    ```
 
-   (Substitute the blueprint's `model.api_key_env` name for `SOCLAAS_API_KEY` if the owner
-   chose another name.) The `/models` list should contain the chosen `default_model` slug.
+   The `/models` list should contain the chosen `default_model` slug.
    If the endpoint has no `/models`, send a 1-token `/chat/completions` request with the
    chosen model instead — HTTP 200 proves the base URL + key + slug work.
 2. `hermes` model check: `hermes --version` works and `config.yaml` has the `model` block

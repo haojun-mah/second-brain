@@ -20,7 +20,7 @@ Ask in plain text, one at a time:
    for repo root.
 5. Optional: an existing local clone path for browsing Obsidian → `vault.path`; otherwise
    the vault lives only in GitHub (`vault.path = "unknown"` is acceptable for store-only
-   GitHub runs; `init_vault.py --dest` needs a local clone).
+   GitHub runs; `init_vault.py --local` needs a local clone).
 
 Exact config keys: `GITHUB_TOKEN`, `GITHUB_VAULT_REPO`, `GITHUB_VAULT_BRANCH`,
 `VAULT_ROOT` (empty = repo root).
@@ -67,10 +67,10 @@ reference.
 
 ### 4. Vault scaffold
 
-- With a local clone: `python3 scripts/init_vault.py --dest "<clone path>"` (or
+- With a local clone: `python3 scripts/init_vault.py --local "<clone path>"` (or
   `./scripts/bootstrap.sh --yes --vault-dir="<clone path>"`), then commit and push the
   scaffold (the owner pushes, or the existing git credentials do).
-- Without a local clone: clone the repo, scaffold with `init_vault.py --dest`, commit and
+- Without a local clone: clone the repo, scaffold with `init_vault.py --local`, commit and
   push — or tell the owner to add the vault files from `vault-template/` to the repo.
 
 ### 5. Blueprint fields

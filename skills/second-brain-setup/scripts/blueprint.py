@@ -143,22 +143,22 @@ def parse_hermes_config(hermes_home: Path) -> dict:
         return out
 
     section = None          # top-level key name
-    sub = None              # model / custom_providers / mcp_servers current block
     current_mcp = None
     in_mcp_env = False
     current_provider = None
     in_mcp_args = False
+    mcp_base = None         # indentation of mcp_servers children (2 normally, 4 in some files)
     for raw in lines:
         if not raw.strip() or raw.lstrip().startswith("#"):
             continue
         indent = len(raw) - len(raw.lstrip(" "))
         text = raw.strip()
-        if indent == 0:
+        if indent == 0 and not text.startswith("- "):
             section = text.split(":", 1)[0].strip()
-            sub = None
             current_mcp = None
             current_provider = None
             in_mcp_env = in_mcp_args = False
+            mcp_base = None
             continue
         if section == "model" and indent >= 2:
             key, _, val = text.partition(":")
@@ -175,7 +175,7 @@ def parse_hermes_config(hermes_home: Path) -> dict:
                     out["model"]["api_key_env"] = refs[0]
                 elif val:
                     out["model"]["api_key_env"] = "inline:<literal>" if not _is_placeholder(val) else "unknown"
-        elif section == "custom_providers" and indent >= 2:
+        elif section == "custom_providers":
             if text.startswith("- "):
                 current_provider = {"name": "unknown", "base_url": "unknown",
                                     "model": "unknown", "api_key_env": None}
@@ -194,8 +194,10 @@ def parse_hermes_config(hermes_home: Path) -> dict:
                         current_provider["api_key_env"] = refs[0]
                     elif val:
                         current_provider["api_key_env"] = "inline:<literal>"
-        elif section == "mcp_servers" and indent >= 2:
-            if indent == 2 and text.endswith(":"):
+        elif section == "mcp_servers" and indent >= 1:
+            if mcp_base is None:
+                mcp_base = indent
+            if indent == mcp_base and text.endswith(":") and not text.startswith("- "):
                 current_mcp = text[:-1].strip()
                 out["mcp_servers"][current_mcp] = {
                     "command": None, "args": [], "env_keys": [], "env_refs": [],
@@ -204,7 +206,7 @@ def parse_hermes_config(hermes_home: Path) -> dict:
                 }
                 in_mcp_env = in_mcp_args = False
             elif current_mcp is not None:
-                if indent == 4:
+                if indent == mcp_base + 2 and not text.startswith("- "):
                     key, _, val = text.partition(":")
                     key, val = key.strip(), _unquote(val)
                     in_mcp_env = key == "env"
@@ -219,11 +221,11 @@ def parse_hermes_config(hermes_home: Path) -> dict:
                         out["mcp_servers"][current_mcp]["timeout"] = val
                     elif key == "enabled":
                         out["mcp_servers"][current_mcp]["enabled"] = val.lower() != "false"
-                elif indent == 6 and in_mcp_args:
+                elif indent == mcp_base + 4 and in_mcp_args:
                     if text.startswith("- "):
                         out["mcp_servers"][current_mcp]["args"].append(_unquote(text[2:]))
-                    # inline flow list: args: ["a", "b"] is handled at indent == 4
-                elif indent == 6 and in_mcp_env:
+                    # inline flow list: args: ["a", "b"] is handled two levels up
+                elif indent == mcp_base + 4 and in_mcp_env:
                     key, _, val = text.partition(":")
                     key, val = key.strip(), _unquote(val)
                     _record_mcp_env(out["mcp_servers"][current_mcp], key, val)
@@ -369,6 +371,8 @@ def detect(repo: Path, hermes_home: Path) -> dict:
             if cp.get("base_url", "").rstrip("/") == str(model.get("base_url", "")).rstrip("/"):
                 if cp.get("api_key_env") and model.get("api_key_env") in ("unknown", None):
                     model["api_key_env"] = cp["api_key_env"]
+                if cp.get("name") not in (None, "", "unknown"):
+                    model["name"] = cp["name"]
                 break
 
     available_providers = []
@@ -435,10 +439,13 @@ SECRET_KEY_NAMES = {
 
 SECRET_VALUE_PATTERNS = [
     re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}"),
-    re.compile(r"\bghp_[A-Za-z0-9]{10,}"),
+    re.compile(r"\bgh[opsru]_[A-Za-z0-9]{10,}"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{10,}"),
     re.compile(r"\bxox[abprs]-[A-Za-z0-9\-]{10,}"),
+    re.compile(r"\bxai-[A-Za-z0-9\-]{10,}"),
+    re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}"),
     re.compile(r"\bBearer\s+[A-Za-z0-9._\-]{10,}"),
+    re.compile(r"https?://[^/\s:@]+:[^/\s@]+@"),  # URL with an embedded password
     re.compile(r"^[A-Za-z0-9_\-]{32,}$"),  # long opaque token, no path/url chars
 ]
 
@@ -476,6 +483,60 @@ def _find_secret_values(obj, path="") -> list[str]:
     return hits
 
 
+def _cron_field(expr: str, lo: int, hi: int) -> set[int]:
+    out: set[int] = set()
+    for part in expr.split(","):
+        part = part.strip()
+        if not part:
+            raise ValueError(f"empty cron field part in {expr!r}")
+        step = 1
+        if "/" in part:
+            part, step_s = part.split("/", 1)
+            try:
+                step = int(step_s)
+            except ValueError:
+                raise ValueError(f"bad cron step in {expr!r}")
+            if step <= 0:
+                raise ValueError(f"bad cron step in {expr!r}")
+        if part == "*":
+            a, b = lo, hi
+        elif "-" in part:
+            a_s, b_s = part.split("-", 1)
+            try:
+                a, b = int(a_s), int(b_s)
+            except ValueError:
+                raise ValueError(f"bad cron range in {expr!r}")
+            if b < a:
+                raise ValueError(f"cron range is reversed in {expr!r}")
+        else:
+            try:
+                a = int(part)
+            except ValueError:
+                raise ValueError(f"bad cron value in {expr!r}")
+            b = hi if step != 1 else a
+        if b < lo or a > hi:
+            raise ValueError(f"cron field out of range in {expr!r}")
+        for v in range(max(a, lo), min(b, hi) + 1, step):
+            out.add(v)
+    return out
+
+
+def validate_cron_expr(expr) -> str | None:
+    """Return an error message for an invalid 5-field cron expression, else None."""
+    if not isinstance(expr, str):
+        return "cron expression must be a string"
+    parts = expr.split()
+    if len(parts) != 5:
+        return f"cron expression must have 5 fields (got {len(parts)}): {expr!r}"
+    for field, lo, hi in ((parts[0], 0, 59), (parts[1], 0, 23),
+                          (parts[2], 1, 31), (parts[3], 1, 12), (parts[4], 0, 7)):
+        try:
+            _cron_field(field, lo, hi)
+        except ValueError as exc:
+            return str(exc)
+    return None
+
+
 def validate_blueprint(data) -> tuple[list[str], list[str]]:
     """Return (errors, warnings) for a blueprint v1 object."""
     errors: list[str] = []
@@ -505,6 +566,28 @@ def validate_blueprint(data) -> tuple[list[str], list[str]]:
             for k in creds.get("env_keys", []):
                 if not isinstance(k, str) or not ENV_KEY_NAME_RE.match(k):
                     errors.append(f"storage.creds.env_keys contains non-env-name: {k!r}")
+        # local storage layout: a non-empty vault_root nests the vault under
+        # VAULT_LOCAL_PATH/<vault_root>; a flat vault (vault_root "") must not
+        # accidentally carry the OneDrive-style "Obsidian" default.
+        if storage.get("provider") == "local":
+            vr = storage.get("vault_root")
+            if isinstance(vr, str) and vr not in ("", "unknown"):
+                vault_obj = data.get("vault") if isinstance(data.get("vault"), dict) else {}
+                settings = storage.get("settings") if isinstance(storage.get("settings"), dict) else {}
+                vpath = vault_obj.get("path")
+                base = settings.get("vault_local_path")
+                generic = (f"storage.vault_root={vr!r} for local storage nests the vault at "
+                           f"VAULT_LOCAL_PATH/{vr.strip('/')}; set storage.vault_root to \"\" "
+                           f"when the vault path IS the vault root (flat layout)")
+                if (isinstance(vpath, str) and isinstance(base, str)
+                        and vpath not in ("", "unknown") and base not in ("", "unknown")):
+                    nvp = os.path.normpath(os.path.expanduser(vpath))
+                    nb = os.path.normpath(os.path.expanduser(base))
+                    nested = os.path.normpath(os.path.join(nb, vr.strip("/")))
+                    if nvp == nb or nvp != nested:
+                        warnings.append(generic + f" (vault.path={vpath!r}, VAULT_LOCAL_PATH={base!r})")
+                else:
+                    warnings.append(generic)
     elif "storage" in data:
         errors.append("storage must be an object")
 
@@ -516,9 +599,10 @@ def validate_blueprint(data) -> tuple[list[str], list[str]]:
             if k not in model:
                 errors.append(f"model.{k} is required (may be \"unknown\")")
         ak = model.get("api_key_env")
-        if isinstance(ak, str) and ak not in ("unknown", "none", "") and not (
-                ENV_KEY_NAME_RE.match(ak) or ak.startswith("inline:")):
-            errors.append(f"model.api_key_env must be an env var NAME, got {ak!r}")
+        if isinstance(ak, str) and ak not in ("unknown", "none", "") and not ENV_KEY_NAME_RE.match(ak):
+            errors.append(f"model.api_key_env must be an env var NAME (or \"none\"/\"unknown\"), got {ak!r}")
+        if "name" in model and not isinstance(model.get("name"), str):
+            errors.append("model.name must be a string")
     elif "model" in data:
         errors.append("model must be an object")
 
@@ -547,6 +631,8 @@ def validate_blueprint(data) -> tuple[list[str], list[str]]:
             errors.append("vault.path is required")
         if "scaffolded" not in vault:
             warnings.append("vault.scaffolded missing (assumed false at wire time)")
+        elif not isinstance(vault.get("scaffolded"), bool):
+            errors.append("vault.scaffolded must be true or false")
     elif "vault" in data:
         errors.append("vault must be an object")
 
@@ -555,6 +641,16 @@ def validate_blueprint(data) -> tuple[list[str], list[str]]:
         for k in ("ingester", "linter"):
             if k not in cron:
                 errors.append(f"cron.{k} is required (may be \"unknown\")")
+                continue
+            val = cron.get(k)
+            if not isinstance(val, str):
+                errors.append(f"cron.{k} must be a 5-field cron string or \"unknown\"")
+            elif val == "unknown":
+                pass  # reported by the unknown-marker scan below
+            else:
+                err = validate_cron_expr(val)
+                if err:
+                    errors.append(f"cron.{k} is not a valid cron expression: {err}")
     elif "cron" in data:
         errors.append("cron must be an object")
 
@@ -620,7 +716,21 @@ def blueprint_from_detection(det: dict) -> dict:
         vault_root = (env_cfg.get("VAULT_ROOT") or mcp_env.get("VAULT_ROOT") or "")
     elif backend == "local":
         env_keys = ["VAULT_LOCAL_PATH"]
-        vault_root = ""
+        raw_root = (env_cfg.get("VAULT_ROOT") if "VAULT_ROOT" in env_cfg
+                    else mcp_env.get("VAULT_ROOT")) or ""
+        vlp = env_cfg.get("VAULT_LOCAL_PATH") or mcp_env.get("VAULT_LOCAL_PATH") or ""
+        vault_root = raw_root
+        if vlp and raw_root:
+            base = Path(os.path.expanduser(vlp))
+            nested = base / raw_root.strip("/")
+            nested_ok = nested.is_dir() and (
+                (nested / "AGENTS.md").is_file() or (nested / "wiki").is_dir()
+                or (nested / "sources").is_dir())
+            flat_ok = base.is_dir() and (
+                (base / "AGENTS.md").is_file() or (base / "wiki").is_dir()
+                or (base / "sources").is_dir())
+            if not nested_ok and (flat_ok or (base.is_dir() and not nested.is_dir())):
+                vault_root = ""
     else:
         env_keys = [r["ref"] for r in vault_mcp.get("env_refs", [])
                     if r.get("ref") and r.get("key") not in ("VAULT_BACKEND", "VAULT_ROOT")]
@@ -636,8 +746,13 @@ def blueprint_from_detection(det: dict) -> dict:
             "branch": (env_cfg.get("GITHUB_VAULT_BRANCH") or mcp_env.get("GITHUB_VAULT_BRANCH")
                        or mcp_env.get("VAULT_BRANCH") or "main"),
         }
-    if env_cfg.get("VAULT_LOCAL_PATH") or mcp_env.get("VAULT_LOCAL_PATH"):
-        storage["settings"] = {"vault_local_path": env_cfg.get("VAULT_LOCAL_PATH") or mcp_env.get("VAULT_LOCAL_PATH")}
+    vlp_val = env_cfg.get("VAULT_LOCAL_PATH") or mcp_env.get("VAULT_LOCAL_PATH")
+    if vlp_val:
+        settings = storage.get("settings")
+        if not isinstance(settings, dict):
+            settings = {}
+            storage["settings"] = settings
+        settings["vault_local_path"] = vlp_val
 
     model_det = det.get("model") or {}
     model = {
@@ -646,6 +761,8 @@ def blueprint_from_detection(det: dict) -> dict:
         "default_model": model_det.get("default_model") or "unknown",
         "api_key_env": model_det.get("api_key_env") or "unknown",
     }
+    if model_det.get("name") not in (None, "", "unknown"):
+        model["name"] = model_det["name"]
     # map generic hermes "custom" onto the closest named provider when clear
     if model["provider"] == "custom":
         base = str(model.get("base_url", "")).lower()
@@ -663,6 +780,15 @@ def blueprint_from_detection(det: dict) -> dict:
                 model["api_key_env"] = "ANTHROPIC_API_KEY"
         else:
             model["provider"] = "custom"
+    if model["provider"] == "custom" and not model.get("name"):
+        cps = (det.get("agenthost") or {}).get("custom_providers") or []
+        base = str(model.get("base_url") or "").rstrip("/")
+        for cp in cps:
+            nm = cp.get("name")
+            cpbase = str(cp.get("base_url") or "").rstrip("/")
+            if nm not in (None, "", "unknown") and (base in ("", "unknown") or cpbase == base):
+                model["name"] = nm
+                break
     if model.get("api_key_env") == "inline:<literal>":
         # Hermes stores the literal key in config.yaml on this machine; the
         # blueprint records only the env-key NAME the wizard should use, and
@@ -724,6 +850,16 @@ def blueprint_from_detection(det: dict) -> dict:
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
+
+
+def _count_unknown(obj) -> int:
+    if isinstance(obj, str):
+        return 1 if obj == "unknown" else 0
+    if isinstance(obj, dict):
+        return sum(_count_unknown(v) for v in obj.values())
+    if isinstance(obj, list):
+        return sum(_count_unknown(v) for v in obj)
+    return 0
 
 
 def _resolve_repo(arg: str | None) -> Path:
@@ -799,13 +935,11 @@ def main(argv: list[str] | None = None) -> int:
         out = Path(args.out)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(bp, indent=2) + "\n", encoding="utf-8")
-        if out.suffix == ".json" or True:
-            try:
-                os.chmod(out, 0o600)
-            except OSError:
-                pass
-        unknown = sorted({m for m in json.dumps(bp).split('"') if m == "unknown"})
-        print(f"wrote {out} (explicit \"unknown\" markers: {len(unknown)})")
+        try:
+            os.chmod(out, 0o600)
+        except OSError:
+            pass
+        print(f"wrote {out} (explicit \"unknown\" markers: {_count_unknown(bp)})")
         return 0
 
     return 2

@@ -22,6 +22,8 @@ token), unless the key is an env-name field (`api_key_env`, `env_keys`).
   "storage": {
     "provider": "onedrive | github | local | custom | unknown",
     "vault_root": "Obsidian",                 // folder inside the store; "" for repo/folder root; "unknown" if not yet known
+                                              // local backend: "" = flat vault (VAULT_LOCAL_PATH IS the vault root);
+                                              // non-empty = nested vault at VAULT_LOCAL_PATH/<vault_root>
     "creds": { "env_keys": ["MS_CLIENT_ID", "MS_TENANT_ID", "MS_REFRESH_TOKEN"] },
     "settings": {                              // provider-specific, non-secret only (optional)
       "repo": "owner/second-brain-vault",      // github
@@ -65,6 +67,12 @@ Notes:
 - `"unknown"` is an **explicit marker** meaning "the wizard must ask — never guess". The
   validator treats it as a warning, not an error, and every `unknown` must be turned into
   an explicit question before Execute.
+- For `storage.provider == "local"`, `storage.vault_root` describes the layout: `""`
+  means flat (`VAULT_LOCAL_PATH` itself is the vault root; wired as `VAULT_ROOT: ""`), a
+  non-empty name means the vault is nested at `VAULT_LOCAL_PATH/<vault_root>`. The
+  validator **warns** when a non-empty `vault_root` is inconsistent with `vault.path` /
+  `storage.settings.vault_local_path` being the same directory (the flat layout); fix the
+  blueprint rather than carrying the OneDrive-style `"Obsidian"` default.
 - Optional `settings` objects are allowed on `storage` (github repo/branch, local path) and
   are validated only for being plain non-secret values.
 - `generated_from` is `answers` for an interactive fresh run, `detection` for
@@ -75,7 +83,8 @@ Notes:
 `blueprint.py validate <file>` prints `OK: valid blueprint v1 (<file>)` on success (with
 warnings for `unknown` markers on stdout) or `error: ...` lines and exit code 1. Errors:
 missing required key, wrong `version`, an out-of-domain enum, a non-env-name in
-`api_key_env` or `creds.env_keys`, any secret-bearing key or secret-looking value.
+`api_key_env` (e.g. `inline:...`) or `creds.env_keys`, a non-boolean `vault.scaffolded`,
+an invalid 5-field `cron` expression, any secret-bearing key or secret-looking value.
 
 ## Every wiring point in the system
 
@@ -87,13 +96,13 @@ them. Nothing else is touched, and the four existing skills are never edited.
 |---|---|---|---|---|
 | 1 | Repo env | `$REPO_DIR/.env` (chmod 600) | Stage 6 / 9; bootstrap reads it | `VAULT_BACKEND`, `VAULT_ROOT`, the backend's credential block, `SECOND_BRAIN_VAULT`, `SECOND_BRAIN_OCR_BACKEND`, `SECOND_BRAIN_OCR_VENV`, `SECOND_BRAIN_OCR_MODEL`, `SOCLAAS_API_KEY`/`SOCLAAS_BASE_URL` when OCR or model is SoCLaaS |
 | 2 | Agent-host env | `$HERMES_HOME/.env` (chmod 600) | Stage 6 / 9 | Every env var name the host `config.yaml` references via `${VAR}`: the storage credential names, the model API key env name (`SOCLAAS_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / custom). Hermes sources this at startup. |
-| 3 | MCP server registration | `$HERMES_HOME/config.yaml` → `mcp_servers.vault` | `wire_hermes.py apply` | `command: node`, `args: [<abs path>/mcp-vault/dist/index.js]`, `env:` the backend keys with `${VAR}` secret references, `timeout: 60`. Merge into `mcp_servers:`; preserve other servers (e.g. `onedrive`). |
+| 3 | MCP server registration | `$HERMES_HOME/config.yaml` → `mcp_servers.vault` | `wire_hermes.py apply` | `command: node`, `args: [<abs path>/mcp-vault/dist/index.js]`, `env:` the backend keys with `${VAR}` secret references, `timeout: 60`. `env` always carries `VAULT_BACKEND` and an explicit `VAULT_ROOT` (`""` for a flat local vault, the folder name for a nested/OneDrive/GitHub-root layout; local writes `VAULT_LOCAL_PATH` too). Merge into `mcp_servers:`; preserve other servers (e.g. `onedrive`). |
 | 4 | Model provider block | `$HERMES_HOME/config.yaml` → `model` | `wire_hermes.py apply` | `default` (model slug), `provider` (`custom` with `base_url` for OpenAI-compatible/SoCLaaS, or `openai`/`anthropic`), `base_url`, `api_key: "${API_KEY_ENV}"`. Preserves unknown extra keys already in the block. |
 | 5 | Custom provider entry | `$HERMES_HOME/config.yaml` → `custom_providers[]` | `wire_hermes.py apply` | For SoCLaaS / custom endpoints: a list entry `{name, base_url, api_key: "${VAR}", model}`. Matched by `name`; replaced in place if present, never duplicated. |
 | 6 | Skills dir | `$HERMES_HOME/skills/<name>/` (or `agenthost.skills_dir`) | `bootstrap.sh` and/or `wire_hermes.py apply` | Four skill directories copied verbatim: `second-brain-hj`, `second-brain-query`, `second-brain-ingester`, `second-brain-linter`. `wire_hermes.py` skips a skill whose destination already matches byte-for-byte, and never overwrites a different existing directory. |
 | 7 | Scheduler — ingester | `$HERMES_HOME/cron/jobs.json` → job with `skill: second-brain-ingester` | `wire_hermes.py apply` | `name: second-brain-ingest`, `skills: ["second-brain-ingester"]`, `schedule: {kind: "cron", expr: <blueprint.cron.ingester>, display: ...}`, `enabled: true`, `deliver: "local"`, the ingester prompt (polling flow, IDLE short-circuit, summary). Merge, never clobber unrelated jobs. |
 | 8 | Scheduler — linter | `$HERMES_HOME/cron/jobs.json` → job with `skill: second-brain-linter` | `wire_hermes.py apply` | `name: second-brain-lint`, `skills: ["second-brain-linter"]`, `schedule: {kind: "cron", expr: <blueprint.cron.linter>, ...}`, `enabled: true`, the weekly lint prompt (read AGENTS.md, `.meta/last_lint.json`, all ten checks, auto-fixes only when unambiguous). |
-| 9 | Vault scaffold | the vault folder — `VAULT_LOCAL_PATH` (local) / local checkout or upload (onedrive, github) | `bootstrap.sh` / `scripts/init_vault.py --dest <path>` / `init_vault.py --upload` | `AGENTS.md` at the root, `sources/` (incl. `_inbox/`, `written/`, `assets/`, ...), `wiki/` (incl. `index.md`, `log.md`, `concepts/`, `questions/`, ...), `.meta/` bookkeeping, from `vault-template/`. Skipped when the vault is non-empty or `vault.scaffolded` is true. |
+| 9 | Vault scaffold | the vault folder — `VAULT_LOCAL_PATH` (local) / local checkout or upload (onedrive, github) | `bootstrap.sh` / `scripts/init_vault.py --local <path>` / `init_vault.py --upload` | `AGENTS.md` at the root, `sources/` (incl. `_inbox/`, `written/`, `assets/`, ...), `wiki/` (incl. `index.md`, `log.md`, `concepts/`, `questions/`, ...), `.meta/` bookkeeping, from `vault-template/`. Skipped when the vault is non-empty or `vault.scaffolded` is true. |
 | 10 | MCP server build | `$REPO_DIR/mcp-vault/dist/index.js` | `bootstrap.sh` (`npm install && npm run build`) | The compiled bridge Hermes spawns as a child process; `mcp_servers.vault.args[0]` must point at it. |
 | 11 | OCR virtualenv | `$ocr.venv` (default `$HOME/.second-brain/ocrvenv`) | Stage 9, only when `ocr.backend == "local"` | `python3 -m venv <venv>` + `<venv>/bin/pip install rapidocr-onnxruntime`. Not created for `soclaas` OCR. |
 | 12 | Runtime state | `$REPO_DIR/.setup-wizard/blueprint.json`, `state.json` (gitignored) | Wizard | Blueprint + stage progress. Nothing else is part of the wizard's state. |

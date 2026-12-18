@@ -59,8 +59,8 @@ compatible gateway in front of it, or record it as a follow-up — never claim i
 
 Optional non-secret Hermes fields the owner may want on the `custom_providers` entry
 (`context_length`, `rate_limit_delay`, `extra_body`, `api_mode`, `models`) can be added
-by hand after `wire_hermes.py apply` — it preserves them on later runs (it replaces the
-entry in place).
+by hand after `wire_hermes.py apply` — later runs update only `base_url`, `api_key` and
+`model` in place and preserve every other field on the entry.
 
 ### 3. Blueprint fields
 
@@ -83,8 +83,10 @@ so the next run recognises it.
 
    ```bash
    set -a; . ./.env; set +a
+   KEY_ENV="MY_GATEWAY_API_KEY"        # the blueprint's model.api_key_env name
+   BASE_URL="https://gateway.example/v1"  # the blueprint's model.base_url
    curl -sS -o /tmp/models.json -w '%{http_code}\n' \
-     -H "Authorization: Bearer ${<API_KEY_ENV>}" "<base_url>/models"
+     -H "Authorization: Bearer ${!KEY_ENV}" "${BASE_URL}/models"
    head -c 400 /tmp/models.json
    ```
 

@@ -101,6 +101,60 @@ class BlueprintValidateTests(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("unknown", r.stdout)
 
+    def test_local_storage_warns_when_vault_root_does_not_match_flat_layout(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bp = make_blueprint(tmp)
+            bp["storage"]["vault_root"] = "SecondBrainVault"
+            p = tmp / "bp.json"
+            p.write_text(json.dumps(bp))
+            r = run(BLUEPRINT_PY, "validate", str(p))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("vault_root='SecondBrainVault'", r.stdout)
+            self.assertIn('set storage.vault_root to ""', r.stdout)
+            # wire_hermes plan surfaces the same warning and still fails loudly if used
+            r2 = run(WIRE_PY, "plan", str(p), "--hermes-home", str(tmp / "hermes"),
+                     "--repo", str(REPO))
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            plan = json.loads(r2.stdout)
+            self.assertTrue(any("SecondBrainVault" in w for w in plan["warnings"]))
+
+    def test_inline_api_key_and_bad_cron_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bp = make_blueprint(tmp)
+            bp["model"]["api_key_env"] = "inline:" + FAKE_SK
+            bp["cron"]["ingester"] = "every 30 min"
+            p = tmp / "bp.json"
+            p.write_text(json.dumps(bp))
+            r = run(BLUEPRINT_PY, "validate", str(p))
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("model.api_key_env must be an env var NAME", r.stderr)
+            self.assertIn("cron.ingester is not a valid cron expression", r.stderr)
+
+    def test_github_from_existing_preserves_repo_and_branch(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            home = tmp / "hermes"
+            home.mkdir()
+            (home / "config.yaml").write_text(
+                "model:\n  default: m1\n  provider: openai\n  base_url: https://api.openai.com/v1\n"
+                "  api_key: \"${OPENAI_API_KEY}\"\n"
+                "mcp_servers:\n  vault:\n    command: node\n    args: [\"/x/index.js\"]\n"
+                "    env:\n      VAULT_BACKEND: github\n      VAULT_ROOT: \"\"\n"
+                "      GITHUB_TOKEN: \"${GITHUB_TOKEN}\"\n"
+                "      GITHUB_VAULT_REPO: me/vault\n      GITHUB_VAULT_BRANCH: dev\n")
+            (home / ".env").write_text("GITHUB_TOKEN=" + FAKE_GH + "\n")
+            env = {"HERMES_HOME": str(home)}
+            r = run(BLUEPRINT_PY, "detect", "--hermes-home", str(home), "--repo", str(tmp), env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            det = json.loads(r.stdout)
+            bp = bp_mod.blueprint_from_detection(det)
+            self.assertEqual(bp["storage"]["settings"].get("repo"), "me/vault")
+            self.assertEqual(bp["storage"]["settings"].get("branch"), "dev")
+            self.assertEqual(bp["model"]["api_key_env"], "OPENAI_API_KEY")
+            self.assertNotIn(FAKE_GH, json.dumps(bp))
+
     def test_bad_enum_is_an_error(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -253,7 +307,7 @@ class WireHermesTests(unittest.TestCase):
             self.assertIn("onedrive:", cfg1)
             self.assertIn("name: other", cfg1)
             self.assertEqual(cfg1.count('name: "soclaas"'), 1)
-            self.assertIn('GITHUB_TOKEN' if False else 'VAULT_BACKEND: "local"', cfg1)
+            self.assertIn('VAULT_BACKEND: "local"', cfg1)
             self.assertNotIn(FAKE_SK, cfg1)
 
             jobs1 = (home / "cron" / "jobs.json").read_text()
@@ -329,6 +383,191 @@ class WireHermesTests(unittest.TestCase):
             self.assertIn('VAULT_ROOT: "Obsidian"', block)
             self.assertIn('MS_REFRESH_TOKEN: "${MS_REFRESH_TOKEN}"', block)
 
+    def test_local_branch_emits_vault_root_matching_blueprint(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bp = make_blueprint(tmp)
+            bp["storage"]["vault_root"] = "Obsidian"
+            bp["vault"]["path"] = str(tmp / "vault" / "Obsidian")
+            entry = wire_mod.desired_vault_entry(bp, REPO)
+            self.assertEqual(entry["env"]["VAULT_BACKEND"], "local")
+            self.assertEqual(entry["env"]["VAULT_ROOT"], "Obsidian")
+            self.assertEqual(entry["env"]["VAULT_LOCAL_PATH"], str(tmp / "vault"))
+
+    def test_empty_local_vault_root_wires_empty_vault_root(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bp = make_blueprint(tmp)
+            self.assertEqual(bp["storage"]["vault_root"], "")
+            entry = wire_mod.desired_vault_entry(bp, REPO)
+            self.assertIn("VAULT_ROOT", entry["env"])
+            self.assertEqual(entry["env"]["VAULT_ROOT"], "")
+            # unknown also normalises to empty, never to the Obsidian default
+            bp["storage"]["vault_root"] = "unknown"
+            self.assertEqual(wire_mod.desired_vault_entry(bp, REPO)["env"]["VAULT_ROOT"], "")
+
+    def test_flat_local_blueprint_resolves_to_vault_path_not_nested_obsidian(self):
+        # Regression for the gate finding: config.ts must not default local VAULT_ROOT
+        # to "Obsidian" and wire_hermes must write an explicit VAULT_ROOT so the server
+        # root equals the real vault path (no /Obsidian suffix).
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            vault = tmp / "w4-vault"
+            home = tmp / "hermes"
+            bp = make_blueprint(tmp)
+            bp["storage"]["vault_root"] = ""
+            bp["storage"]["settings"]["vault_local_path"] = str(vault)
+            bp["vault"]["path"] = str(vault)
+            p = tmp / "bp.json"
+            p.write_text(json.dumps(bp))
+            r = run(WIRE_PY, "apply", str(p), "--hermes-home", str(home), "--repo", str(REPO))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            cfg = (home / "config.yaml").read_text()
+            self.assertIn('VAULT_ROOT: ""', cfg)
+            # emulate mcp-vault config.ts + backends/local.ts resolution
+            env_vars = {}
+            in_env = False
+            for line in cfg.splitlines():
+                if line.strip() == "env:":
+                    in_env = True
+                    continue
+                if in_env:
+                    if not line.startswith("      "):
+                        break
+                    k, _, v = line.strip().partition(":")
+                    env_vars[k] = v.strip().strip('"')
+            self.assertEqual(env_vars["VAULT_BACKEND"], "local")
+            # config.ts: kind === 'onedrive' ? env || 'Obsidian' : env('VAULT_ROOT')
+            vr = env_vars.get("VAULT_ROOT") or ""
+            base = env_vars["VAULT_LOCAL_PATH"]
+            resolved = os.path.join(base, vr.strip("/")) if vr else base
+            self.assertEqual(resolved, str(vault))
+            self.assertFalse(resolved.endswith("/Obsidian"))
+            # and the TS default for non-onedrive is empty string, not "Obsidian"
+            ts = (REPO / "mcp-vault" / "src" / "config.ts").read_text()
+            self.assertIn("kind === 'onedrive' ? env('VAULT_ROOT') || 'Obsidian' : env('VAULT_ROOT')", ts)
+
+    def test_openai_and_anthropic_emit_api_key_env_reference(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bp = make_blueprint(tmp)
+            bp["model"] = {"provider": "openai", "base_url": "https://api.openai.com/v1",
+                           "default_model": "gpt-4o", "api_key_env": "OPENAI_API_KEY"}
+            m = wire_mod.desired_model(bp)
+            self.assertEqual(m["provider"], "openai")
+            self.assertEqual(m["api_key"], "${OPENAI_API_KEY}")
+            bp["model"] = {"provider": "anthropic", "base_url": "https://api.anthropic.com",
+                           "default_model": "claude-sonnet-4", "api_key_env": "ANTHROPIC_API_KEY"}
+            m = wire_mod.desired_model(bp)
+            self.assertEqual(m["provider"], "anthropic")
+            self.assertEqual(m["api_key"], "${ANTHROPIC_API_KEY}")
+            # keyless endpoint emits no api_key key
+            bp["model"]["api_key_env"] = "none"
+            self.assertNotIn("api_key", wire_mod.desired_model(bp))
+
+    def test_merge_preserves_nested_extras_and_custom_provider_extras(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bp = make_blueprint(tmp)
+            cur = ("terminal:\n  backend: x\n"
+                   "mcp_servers: {}\n"
+                   "model:\n  default: old\n  provider: openai\n  extra_keepme: 1\n"
+                   "custom_providers:\n"
+                   "  - base_url: \"https://x/v1\"\n"
+                   "    context_length: 32768\n"
+                   "    name: \"soclaas\"\n"
+                   "    extra: 1\n")
+            entry = wire_mod.desired_vault_entry(bp, REPO)
+            model = wire_mod.desired_model(bp)
+            custom = wire_mod.desired_custom_provider(bp, REPO)
+            new_text = cur
+            new_text = wire_mod.merge_mcp_servers(new_text, entry)
+            new_text = wire_mod.merge_model(new_text, model)
+            new_text = wire_mod.merge_custom_providers(new_text, custom)
+            self.assertEqual(wire_mod.verify_yaml(new_text), None)
+            self.assertIn("extra_keepme: 1", new_text)
+            self.assertIn("context_length: 32768", new_text)
+            self.assertIn("extra: 1", new_text)
+            self.assertIn('name: "soclaas"', new_text)
+            self.assertIn('api_key: "${SOCLAAS_API_KEY}"', new_text)
+            self.assertEqual(new_text.count('name: "soclaas"'), 1)
+            self.assertNotIn("sk-", new_text)
+            # idempotent: a second merge must not change anything
+            again = wire_mod.merge_mcp_servers(new_text, entry)
+            again = wire_mod.merge_model(again, model)
+            again = wire_mod.merge_custom_providers(again, custom)
+            self.assertEqual(again, new_text)
+
+    def test_merge_zero_indent_and_four_space_indent_and_inline_flow(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bp = make_blueprint(tmp)
+            entry = wire_mod.desired_vault_entry(bp, REPO)
+            custom = wire_mod.desired_custom_provider(bp, REPO)
+            z = wire_mod.merge_custom_providers(
+                "custom_providers:\n- name: other\n  base_url: \"https://o/v1\"\n", custom)
+            self.assertEqual(wire_mod.verify_yaml(z), None)
+            self.assertIn("name: other", z)
+            self.assertEqual(z.count('name: "soclaas"'), 1)
+            four = wire_mod.merge_mcp_servers("mcp_servers:\n    vault:\n        command: node\n", entry)
+            self.assertEqual(wire_mod.verify_yaml(four), None)
+            self.assertIn('VAULT_BACKEND: "local"', four)
+            with self.assertRaises(wire_mod.WireError):
+                wire_mod.merge_mcp_servers("mcp_servers: {vault: {command: node}}\n", entry)
+
+    def test_paused_cron_job_is_reenabled_and_rescheduled(self):
+        spec = None
+        bp = {"cron": {"ingester": "*/30 * * * *", "linter": "0 3 * * 0"}}
+        specs = wire_mod.desired_cron_jobs(bp)
+        spec = specs[0]
+        job = {"id": "j1", "name": "second-brain-ingest", "skill": "second-brain-ingester",
+               "schedule": {"kind": "cron", "expr": "*/30 * * * *"}, "enabled": False,
+               "state": "paused", "paused_at": "2026-01-01", "paused_reason": "x",
+               "prompt": "p", "next_run_at": None}
+        self.assertFalse(wire_mod._job_is_correct(job, spec))
+        upd = wire_mod._update_job(job, spec)
+        self.assertTrue(upd["enabled"])
+        self.assertEqual(upd["state"], "scheduled")
+        self.assertIsNone(upd["paused_at"])
+        self.assertIsNone(upd["paused_reason"])
+        self.assertIsNotNone(upd["next_run_at"])
+        self.assertTrue(wire_mod._job_is_correct(upd, spec))
+
+    def test_refuses_real_hermes_home_and_mismatched_home_and_escaping_skills_dir(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bp = make_blueprint(tmp)
+            p = tmp / "bp.json"
+            p.write_text(json.dumps(bp))
+            # mismatch: --hermes-home different from blueprint agenthost.home
+            r = run(WIRE_PY, "plan", str(p), "--hermes-home", str(tmp / "other"),
+                    "--repo", str(REPO))
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("does not match blueprint agenthost.home", r.stderr)
+            # escaping skills_dir refused
+            bp2 = make_blueprint(tmp)
+            bp2["agenthost"]["skills_dir"] = str(tmp / "outside" / "skills")
+            p2 = tmp / "bp2.json"
+            p2.write_text(json.dumps(bp2))
+            r2 = run(WIRE_PY, "apply", str(p2), "--hermes-home", str(tmp / "hermes"),
+                     "--repo", str(REPO))
+            self.assertEqual(r2.returncode, 1)
+            self.assertIn("outside --hermes-home", r2.stderr)
+            self.assertFalse((tmp / "outside").exists())
+            # real ~/.hermes refused without opt-in (use plan + matching blueprint home)
+            real_home = Path("~/.hermes").expanduser().resolve()
+            bp3 = make_blueprint(tmp)
+            bp3["agenthost"]["home"] = str(real_home)
+            bp3["agenthost"]["skills_dir"] = str(real_home / "skills")
+            p3 = tmp / "bp3.json"
+            p3.write_text(json.dumps(bp3))
+            env = {k: v for k, v in os.environ.items() if k != "SECOND_BRAIN_ALLOW_PRODUCTION_HOME"}
+            r3 = subprocess.run([sys.executable, str(WIRE_PY), "plan", str(p3),
+                                 "--hermes-home", str(real_home), "--repo", str(REPO)],
+                                capture_output=True, text=True, env=env)
+            self.assertEqual(r3.returncode, 1)
+            self.assertIn("refusing to plan into the real ~/.hermes", r3.stderr)
+
     def test_invalid_blueprint_is_rejected_by_wire(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -340,6 +579,27 @@ class WireHermesTests(unittest.TestCase):
                     "--repo", str(REPO))
             self.assertEqual(r.returncode, 1)
             self.assertIn("error:", r.stderr)
+
+
+class SetupFlagConsistencyTests(unittest.TestCase):
+    def test_no_dest_flag_and_init_vault_uses_local(self):
+        skill = (REPO / "skills" / "second-brain-setup" / "SKILL.md").read_text()
+        stages = (REPO / "skills" / "second-brain-setup" / "references" / "stages.md").read_text()
+        for doc in (skill, stages):
+            self.assertNotIn("--dest", doc)
+        self.assertIn("init_vault.py --local", skill)
+        boot = (REPO / "scripts" / "bootstrap.sh").read_text()
+        self.assertNotIn("--dest", boot)
+        self.assertIn('init_vault.py" --local "$VAULT_DIR"', boot)
+        self.assertIn("REQUIRED_DIRS checks were NOT run", boot)
+        init = (REPO / "scripts" / "init_vault.py").read_text()
+        self.assertIn("--local", init)
+        # init_vault.py really accepts --local (help exits 0)
+        r = subprocess.run([sys.executable, str(REPO / "scripts" / "init_vault.py"), "--help"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("--local", r.stdout)
+        self.assertNotIn("--dest", r.stdout)
 
 
 class CronTests(unittest.TestCase):

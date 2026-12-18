@@ -45,7 +45,9 @@ export function loadConfig(): VaultConfig {
 
   const config: VaultConfig = {
     kind,
-    vaultRoot: env('VAULT_ROOT') || 'Obsidian',
+    // The "Obsidian" default is a OneDrive store convention. GitHub and local treat an
+    // empty VAULT_ROOT as "the root itself" (repo root / VAULT_LOCAL_PATH directory).
+    vaultRoot: kind === 'onedrive' ? env('VAULT_ROOT') || 'Obsidian' : env('VAULT_ROOT'),
     msClientId: env('MS_CLIENT_ID'),
     msTenantId: env('MS_TENANT_ID') || 'common',
     msRefreshToken: env('MS_REFRESH_TOKEN'),
@@ -90,7 +92,8 @@ export function loadConfig(): VaultConfig {
       if (!config.vaultLocalPath) {
         throw new ConfigError(
           `The local backend needs VAULT_LOCAL_PATH — an absolute path to the directory ` +
-            `holding the vault. VAULT_ROOT is ignored unless the vault is nested inside it.`,
+            `holding the vault. Leave VAULT_ROOT empty for a flat vault; set it only when ` +
+            `the vault is nested inside VAULT_LOCAL_PATH.`,
         );
       }
       break;

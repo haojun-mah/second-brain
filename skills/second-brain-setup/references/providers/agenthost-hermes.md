@@ -3,7 +3,7 @@
 Provider key: `hermes` · Playbook for `references/providers/agenthost-hermes.md`.
 
 Hermes is the default agent host: its home is `~/.hermes` (or `$HERMES_HOME` when set),
-	exttt{config.yaml} is its config, `skills/` its skills dir, `cron/jobs.json` its scheduler.
+`config.yaml` is its config, `skills/` its skills dir, `cron/jobs.json` its scheduler.
 The full wiring lives in `docs/SETUP.md` (steps 3-7) and `references/blueprint.md`.
 
 ## Collect
@@ -36,7 +36,13 @@ plus `bootstrap.sh` for the build/skills:
 - `custom_providers[]` — named entry `{name, base_url, api_key: "${...}", model}` for
   SoCLaaS / custom endpoints.
 - Unrelated top-level keys, other `mcp_servers` entries, other `custom_providers`
-  entries and unknown keys inside `model` are preserved. Keys already correct are skipped.
+  entries and unknown keys inside `model` (including nested ones such as `headers:`) are
+  preserved. Keys already correct are skipped. Before writing, `apply` verifies the merged
+  YAML parses and that nothing unrelated was lost; on failure it writes nothing to
+  `config.yaml` and leaves the proposed content in `config.yaml.proposed`.
+- `apply` refuses a `--hermes-home` that does not match `blueprint.agenthost.home`, a
+  `skills_dir` outside `--hermes-home`, and the real `~/.hermes` unless
+  `--allow-production-home` is passed.
 
 ```bash
 python3 skills/second-brain-setup/scripts/wire_hermes.py plan  "$REPO_DIR/.setup-wizard/blueprint.json" --hermes-home "$HERMES_HOME"

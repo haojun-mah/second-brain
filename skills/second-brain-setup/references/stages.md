@@ -188,8 +188,10 @@ Per chosen provider — follow the **Collect** section of each selected playbook
 (`references/providers/storage-<x>.md`, `model-<x>.md`, `agenthost-<x>.md`). Ask for one
 provider's values at a time, in plain text. Rules:
 
-- Write each value straight into `$REPO_DIR/.env` and/or `$HERMES_HOME/.env` (chmod 600,
-  merge keys, keep unrelated lines). Never echo a value back; report only the key name.
+- **Collect and hold — do not write files yet.** Keep each value in this session only
+  (e.g. `export KEY='value'`, never echoed) until the stage-8 plan is confirmed; the
+  `.env` / `$HERMES_HOME/.env` writes happen in stage 9 step 1. Never echo a value back;
+  report only the key name.
 - The blueprint records only the env-key **names** (`storage.creds.env_keys`,
   `model.api_key_env`, `ocr` keys in `.env`).
 - OneDrive: walk the Azure app-registration steps (`storage-onedrive.md`), then run
@@ -202,8 +204,10 @@ provider's values at a time, in plain text. Rules:
 - Verify each credential with the playbook's **Verify** step before moving on; on a
   failure, show the fix and re-ask only the failing value.
 
-**Writes:** `$REPO_DIR/.env`, `$HERMES_HOME/.env`, and `storage.settings` for
-github/local. Then **Stage 7**.
+**Writes:** `storage.settings` for github/local and the credential **names** in the
+blueprint; the secret values are held in memory and written to `$REPO_DIR/.env` /
+`$HERMES_HOME/.env` in stage 9 step 1 (chmod 600, merge keys, keep unrelated lines).
+Then **Stage 7**.
 
 ---
 
@@ -278,9 +282,10 @@ confirmation and the plan is printed then executed without waiting).
 
 Run the plan in the order given in `SKILL.md` ("Stage 9 — Execute"):
 
-1. env files → 2. `bootstrap.sh --yes [--vault-dir=<path>]` → 3.
+1. env files (write the stage-6 values to `$REPO_DIR/.env` and `$HERMES_HOME/.env`,
+chmod 600) → 2. `bootstrap.sh --yes [--vault-dir=<path>]` → 3.
 `wire_hermes.py apply <blueprint> --hermes-home <home>` (or the custom host playbook) →
-4. vault scaffold (`init_vault.py --dest <path>` when `vault.scaffolded == false`; for
+4. vault scaffold (`init_vault.py --local <path>` when `vault.scaffolded == false`; for
 OneDrive without a local sync, `init_vault.py --upload`) → 5. OCR venv when
 `ocr.backend == "local"` (`python3 -m venv <venv>`; `<venv>/bin/pip install
 rapidocr-onnxruntime`).
@@ -304,7 +309,11 @@ No question. Run and show:
 3. `hermes cron list` (or inspect `$HERMES_HOME/cron/jobs.json`) — `second-brain-ingest`
    and `second-brain-lint` present and enabled with the blueprint's schedules.
 4. The chosen provider playbooks' **Verify** checks.
-5. Print the manual test: drop a file in `sources/_inbox/` and run the ingester once.
+5. For `local` storage, verify the wired env resolves to the real vault root: run the
+   server with `config.yaml`'s `mcp_servers.vault.env` and check its startup line shows
+   `local <VAULT_LOCAL_PATH>` (flat, `VAULT_ROOT: ""`) or `local <VAULT_LOCAL_PATH>/<VAULT_ROOT>`
+   (nested) — not a nested `<path>/Obsidian` you did not ask for.
+6. Print the manual test: drop a file in `sources/_inbox/` and run the ingester once.
 
 If any check fails, say which, show the error, and do not claim success.
 

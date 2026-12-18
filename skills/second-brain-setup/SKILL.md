@@ -78,10 +78,24 @@ When the caller hands you a path to a `blueprint.json` whose answers are already
 2. Copy the file to `$REPO_DIR/.setup-wizard/blueprint.json` (adding
    `"mode": "execute-from-blueprint"` is **not** required — keep the blueprint as given;
    record the entry point in `state.json`).
-3. Skip stages 1–7 (`Mode` .. `Vault location`) — they are already answered in the
+3. **Derive the environment from the blueprint before running anything.** Read
+   `blueprint.agenthost.home` and export it for every command in this run:
+
+   ```bash
+   export HERMES_HOME="$(python3 -c 'import json,os,sys;print(os.path.expanduser(json.load(open(sys.argv[1]))["agenthost"]["home"]))' <file>)"
+   echo "HERMES_HOME=$HERMES_HOME"
+   ```
+
+   Never fall back to `~/.hermes` when the blueprint points elsewhere. If
+   `blueprint.agenthost.skills_dir` is not under `$HERMES_HOME`, `wire_hermes.py` refuses
+   (it never writes skills outside `--hermes-home`) — fix the blueprint, never override the
+   guard. Pass `--hermes-home "$HERMES_HOME"` to `wire_hermes.py`; it also refuses when it
+   differs from `blueprint.agenthost.home`, and refuses the real `~/.hermes` unless
+   `--allow-production-home` (or `SECOND_BRAIN_ALLOW_PRODUCTION_HOME=1`) is given.
+4. Skip stages 1–7 (`Mode` .. `Vault location`) — they are already answered in the
    blueprint. Run **stage 8 (Plan confirm) → stage 9 (Execute) → stage 10 (Verify) →
    stage 11 (Summary)**.
-4. In an unattended run, stage 8's "confirm" is implicit in the blueprint being supplied:
+5. In an unattended run, stage 8's "confirm" is implicit in the blueprint being supplied:
    print the plan, then execute it without waiting. (If a human is at the prompt, still
    show the plan and ask.)
 
@@ -104,10 +118,10 @@ options. Summary:
 | 3 | **Model** | Which model API powers the agents — SoCLaaS / OpenAI / Anthropic / Ollama-local / other OpenAI-compatible? | blueprint.model |
 | 4 | **Agent host** | Which agent host runs the four skills — Hermes (default) / other? | blueprint.agenthost |
 | 5 | **OCR** | OCR backend — `local` (private, default) / `soclaas` (remote vision)? | blueprint.ocr |
-| 6 | **Credentials** | Per the chosen providers, collect/verify credentials (playbooks: Collect). Write them straight to `.env` / host env, never echo. | `.env`, `$HERMES_HOME/.env` |
+| 6 | **Credentials** | Per the chosen providers, collect/verify credentials (playbooks: Collect). Values are **held in memory** (the shell's env for this session, or a temporary session variable) and never echoed or printed; the actual `.env` / host-env files are written in stage 9 step 1. | blueprint env-key **names** only |
 | 7 | **Vault location** | Where the vault lives on disk / in the store; scaffold if new. | blueprint.vault |
-| 8 | **Plan confirm** | Show the complete blueprint and **every file that will be written and every command that will run**. Ask to execute. Nothing runs before this. | state |
-| 9 | **Execute** | Run the plan: env → bootstrap → vault scaffold → host wiring → OCR venv. | `.env`, vault, host, skills, cron |
+| 8 | **Plan confirm** | Show the complete blueprint and **every file that will be written and every command that will run**. Ask to execute. Nothing is written to the system (no `.env`, no config, no vault) before this confirmation. | state |
+| 9 | **Execute** | Run the plan: env → bootstrap → vault scaffold → host wiring → OCR venv. | `.env`, `$HERMES_HOME/.env`, vault, host, skills, cron |
 | 10 | **Verify** | `./scripts/healthcheck.sh` exits 0; host lists the vault tools (8) and the cron jobs; print the manual test. | — |
 | 11 | **Summary** | Print what was configured, where, and the next steps. Offer to keep `.setup-wizard/blueprint.json` as the reproducible record. | — |
 
@@ -148,9 +162,11 @@ questions**. Instead:
 ## Stage 6 — credentials, the rules
 
 - Read the provider playbook's **Collect** section. Ask for each value in plain text.
-- Write the values to `$REPO_DIR/.env` and/or `$HERMES_HOME/.env` with
-  `chmod 600`, merging into existing keys (never clobber unrelated lines). Keep the
-  format from `.env.example` (`KEY=value`).
+- **Collect and hold, do not write yet.** Keep each answered value only in this session
+  (e.g. `export KEY='value'` in your shell, never echoed) and confirm it with the
+  playbook's **Verify** step. No file is written in stage 6 — the `.env` and
+  `$HERMES_HOME/.env` files are written in **stage 9 step 1** after the stage-8 plan is
+  confirmed. If the owner cancels at stage 8, nothing secret is on disk.
 - OneDrive: walk the Azure app-registration steps from
   `references/providers/storage-onedrive.md` and run
   `python3 scripts/get_refresh_token.py` — the owner completes the browser device login.
@@ -158,17 +174,19 @@ questions**. Instead:
 - GitHub: ask for the PAT and the repo (`owner/repo`) and branch.
 - Local: ask for the folder path.
 - Model: ask for the API key / base URL / model slug per the model playbook.
-- After writing, report only which key names were set ("set `GITHUB_TOKEN` in `.env`") —
-  never the values.
+- After collecting each value, report only the key name ("have `GITHUB_TOKEN` for the
+  env write") — never the values.
 
 ## Stage 9 — Execute
 
 Run in this order (skip steps that do not apply to the blueprint):
 
-1. **Env files** — ensure `$REPO_DIR/.env` has the chosen backend block
-   (`VAULT_BACKEND`, `VAULT_ROOT`, credentials, `SECOND_BRAIN_VAULT`, OCR keys) and
-   `$HERMES_HOME/.env` has the env names that `config.yaml` references via `${VAR}`.
-   `chmod 600` both.
+1. **Env files** — write the values collected in stage 6 to `$REPO_DIR/.env` and
+   `$HERMES_HOME/.env` (merging into existing keys, never clobbering unrelated lines,
+   `chmod 600` both). `$REPO_DIR/.env` gets the chosen backend block (`VAULT_BACKEND`,
+   `VAULT_ROOT`, credentials, `SECOND_BRAIN_VAULT`, OCR keys); `$HERMES_HOME/.env` gets
+   every env name that `config.yaml` references via `${VAR}` (the list in
+   `wire_hermes.py plan` → `env.required_keys`). Never echo a value.
 2. **Bootstrap** — `./scripts/bootstrap.sh --yes` (or
    `--vault-dir=<path>` / `--vault-dir=<path>` when the vault lives elsewhere). It installs
    mcp-vault deps and builds `mcp-vault/dist/`, installs the skills into
@@ -185,11 +203,17 @@ Run in this order (skip steps that do not apply to the blueprint):
    `custom_providers` entry into `$HERMES_HOME/config.yaml`, copies the four skills into
    the skills dir, and merges the two cron jobs into `$HERMES_HOME/cron/jobs.json`. It is
    idempotent: keys already correct are skipped, unrelated keys and jobs are preserved.
-   For a non-Hermes host, follow `references/providers/agenthost-custom.md` instead and
-   record the files written.
-4. **Vault scaffold** — `python3 scripts/init_vault.py --dest <vault path>` when the vault
+   Before writing, `apply` verifies the merged YAML parses and that unrelated existing
+   keys survived; if that fails it writes nothing to `config.yaml` and leaves the proposed
+   content in `$HERMES_HOME/config.yaml.proposed` — fix and re-run. For a non-Hermes
+   host, follow `references/providers/agenthost-custom.md` instead and record the files
+   written.
+4. **Vault scaffold** — `python3 scripts/init_vault.py --local <vault path>` when the vault
    has not been scaffolded yet (`blueprint.vault.scaffolded == false`). For OneDrive with
    no local sync, `init_vault.py --upload`. Skip if `scaffolded` is true.
+   (`bootstrap.sh` calls the same `init_vault.py --local`; its plain-copy fallback only
+   triggers if `init_vault.py` or `python3` is missing, and it says loudly that the
+   REQUIRED_DIRS checks were skipped.)
 5. **OCR venv** — only when `ocr.backend == "local"`:
    `python3 -m venv "$ocr.venv"` and
    `"$ocr.venv/bin/pip" install rapidocr-onnxruntime` (per `docs/SETUP.md`). When
@@ -219,7 +243,16 @@ Run and show the results:
 3. `hermes cron list` or the cron jobs registered in `$HERMES_HOME/cron/jobs.json` —
    `second-brain-ingest` (ingester) and `second-brain-lint` (linter) present and enabled.
 4. Provider-specific Verify from the chosen playbooks (API ping, `hermes mcp list`).
-5. Print the manual test: drop a file into `sources/_inbox/` (or the vault's inbox) and
+5. **Local storage — vault root resolution.** Confirm the wired MCP env resolves to the
+   real vault root, not a nested path. Run the server with the `mcp_servers.vault.env`
+   block from `config.yaml` and read its startup line:
+   `[vault] MCP server started with 8 tools over backend "local" (local <path>)`. `<path>`
+   must equal `VAULT_LOCAL_PATH` (flat layout, `VAULT_ROOT: ""`) or
+   `VAULT_LOCAL_PATH/<VAULT_ROOT>` (nested layout) — it must NOT be
+   `<VAULT_LOCAL_PATH>/Obsidian` unless that folder really is the vault. If the path is
+   wrong, fix `storage.vault_root` in the blueprint (`""` for a flat vault) and re-run
+   `wire_hermes.py apply`.
+6. Print the manual test: drop a file into `sources/_inbox/` (or the vault's inbox) and
    run the ingester once — the owner sees a wiki page appear.
 
 If any verify step fails, say exactly which one, show the error, and do not claim success.
@@ -258,7 +291,7 @@ python3 "$EP/blueprint.py" from-existing --out "$REPO_DIR/.setup-wizard/blueprin
 # stage 8 / before execute
 python3 "$EP/blueprint.py" validate "$REPO_DIR/.setup-wizard/blueprint.json"
 
-# stage 9 host wiring
+# stage 9 host wiring (HERMES_HOME must equal blueprint.agenthost.home)
 python3 "$EP/wire_hermes.py" plan  "$REPO_DIR/.setup-wizard/blueprint.json" --hermes-home "$HERMES_HOME"
 python3 "$EP/wire_hermes.py" apply "$REPO_DIR/.setup-wizard/blueprint.json" --hermes-home "$HERMES_HOME"
 

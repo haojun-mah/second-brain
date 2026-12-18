@@ -47,7 +47,7 @@ Ask in plain text, one at a time:
    `skills/second-brain-setup/references/providers/storage-<key>.md` (Collect / Write /
    Verify, same shape as this file) so the next run recognises this provider. Adding a
    provider = adding one playbook file.
-6. **Vault scaffold** — `python3 scripts/init_vault.py --dest "<local path>"` for a synced
+6. **Vault scaffold** — `python3 scripts/init_vault.py --local "<local path>"` for a synced
    folder; for a pure API store use the backend's upload path if one exists, otherwise
    state that scaffolding must be done through the store's UI.
 7. **Blueprint** — `storage.provider = "<key>"`, `storage.vault_root`,

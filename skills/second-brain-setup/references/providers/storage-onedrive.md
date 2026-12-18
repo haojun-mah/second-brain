@@ -81,7 +81,7 @@ existing `mcp_servers:` (preserving other servers such as `onedrive`).
 
 ### 4. Vault scaffold
 
-- Local OneDrive folder: `python3 scripts/init_vault.py --dest "<local vault path>"` (or
+- Local OneDrive folder: `python3 scripts/init_vault.py --local "<local vault path>"` (or
   `./scripts/bootstrap.sh --yes --vault-dir="<local vault path>"`).
 - No local sync (store only): `python3 scripts/init_vault.py --upload` (walks
   `vault-template/` and creates every folder/file through Graph; Graph can't create empty

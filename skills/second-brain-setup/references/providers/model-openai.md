@@ -75,10 +75,13 @@ Nothing else in `config.yaml` is touched; unknown keys in `model` are preserved.
 
    ```bash
    set -a; . ./.env; set +a
+   BASE_URL="${BASE_URL:-https://api.openai.com/v1}"
    curl -sS -o /tmp/models.json -w '%{http_code}\n' \
      -H "Authorization: Bearer ${OPENAI_API_KEY}" "${BASE_URL}/models"
    python3 -c "import json;print([m['id'] for m in json.load(open('/tmp/models.json'))['data']][:10])"
    ```
+
+   (`BASE_URL` is the blueprint's `model.base_url`; export it or substitute it literally.)
 
    For a keyless local server, omit the Authorization header. The list should include the
    chosen `default_model`. Or send a 1-token `/chat/completions` request with the model —
