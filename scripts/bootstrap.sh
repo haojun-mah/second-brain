@@ -188,21 +188,28 @@ if [ -d "$VAULT_DIR" ] && [ -n "$(ls -A "$VAULT_DIR" 2>/dev/null)" ]; then
   warn "vault already exists and is non-empty: $VAULT_DIR"
   info "leaving it untouched. To scaffold elsewhere: --vault-dir=DIR"
 else
-  if [ -f "$REPO_DIR/scripts/init_vault.py" ]; then
-    if python3 "$REPO_DIR/scripts/init_vault.py" --dest "$VAULT_DIR" 2>/tmp/sb_vault.log; then
+  if [ -f "$REPO_DIR/scripts/init_vault.py" ] && have python3; then
+    if python3 "$REPO_DIR/scripts/init_vault.py" --local "$VAULT_DIR" >/tmp/sb_vault.log 2>&1; then
       ok "vault scaffolded at $VAULT_DIR"
     else
-      # init_vault.py may expect a different flag; fall back to a plain copy
-      if mkdir -p "$VAULT_DIR" && cp -r "$REPO_DIR/vault-template/." "$VAULT_DIR/" 2>/dev/null; then
-        ok "vault scaffolded by direct copy (init_vault.py fallback)"
-      else
-        fail "vault scaffolding failed — see /tmp/sb_vault.log"
-        FAILED=1
-      fi
+      cat /tmp/sb_vault.log >&2
+      fail "vault scaffolding failed — see /tmp/sb_vault.log"
+      FAILED=1
     fi
   elif [ -d "$REPO_DIR/vault-template" ]; then
-    mkdir -p "$VAULT_DIR" && cp -r "$REPO_DIR/vault-template/." "$VAULT_DIR/"
-    ok "vault scaffolded at $VAULT_DIR"
+    # init_vault.py is missing or unrunnable: a plain copy works, but it skips
+    # init_vault.py's REQUIRED_DIRS safety net. Say so loudly.
+    if [ ! -f "$REPO_DIR/scripts/init_vault.py" ]; then
+      warn "scripts/init_vault.py is missing — falling back to a plain vault-template copy; REQUIRED_DIRS checks are SKIPPED"
+    else
+      warn "python3 is not available — init_vault.py cannot run; falling back to a plain vault-template copy; REQUIRED_DIRS checks are SKIPPED"
+    fi
+    if mkdir -p "$VAULT_DIR" && cp -r "$REPO_DIR/vault-template/." "$VAULT_DIR/" 2>/dev/null; then
+      warn "vault scaffolded by direct copy at $VAULT_DIR (REQUIRED_DIRS checks were NOT run)"
+    else
+      fail "vault scaffolding failed — no vault-template/ copy possible"
+      FAILED=1
+    fi
   else
     fail "no vault-template/ to copy"
     FAILED=1
