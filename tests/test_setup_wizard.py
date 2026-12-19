@@ -612,5 +612,100 @@ class CronTests(unittest.TestCase):
         self.assertIsNone(wire_mod.cron_next("not a cron"))
 
 
+class PromptTemplateTests(unittest.TestCase):
+    """The /setup-second-brain slash command is a tracked Pi prompt template."""
+
+    TEMPLATE = REPO / "prompts" / "setup-second-brain.md"
+
+    def test_template_exists_with_frontmatter_and_body(self):
+        self.assertTrue(self.TEMPLATE.is_file(), "prompts/setup-second-brain.md missing")
+        text = self.TEMPLATE.read_text()
+        self.assertTrue(text.startswith("---\n"), "template needs YAML frontmatter")
+        head = text.split("---", 2)[1]
+        self.assertIn("description:", head)
+        self.assertIn("argument-hint:", head)
+        self.assertIn("$ARGUMENTS", text)
+        self.assertIn("skills/second-brain-setup/SKILL.md", text)
+        self.assertIn("entry point B", text)
+
+    def test_bootstrap_installs_the_template_and_mentions_reload(self):
+        boot = (REPO / "scripts" / "bootstrap.sh").read_text()
+        self.assertIn("PI_CODING_AGENT_DIR:-$HOME/.pi/agent", boot)
+        self.assertIn('PROMPT_SRC="$REPO_DIR/prompts/setup-second-brain.md"', boot)
+        self.assertIn('PROMPT_DST="$PI_PROMPTS_DIR/setup-second-brain.md"', boot)
+        self.assertIn("/setup-second-brain", boot)
+        self.assertIn("/reload", boot)
+        # the install block must not be able to clobber a user file silently
+        self.assertIn(".bak", boot)
+
+    def test_healthcheck_and_docs_reference_the_command(self):
+        hc = (REPO / "scripts" / "healthcheck.sh").read_text()
+        self.assertIn("prompts/setup-second-brain.md", hc)
+        self.assertIn("/setup-second-brain", hc)
+        readme = (REPO / "README.md").read_text()
+        self.assertIn("prompts/setup-second-brain.md", readme)
+        self.assertIn("/reload", readme)
+        setup = (REPO / "docs" / "SETUP.md").read_text()
+        self.assertIn("prompts/setup-second-brain.md", setup)
+
+    def _run_install_block(self, home: Path, agent_dir: Path) -> subprocess.CompletedProcess:
+        boot = (REPO / "scripts" / "bootstrap.sh").read_text()
+        start = boot.index("# ── 5b. install the /setup-second-brain prompt template")
+        end = boot.index("# ── 6. build the dashboard")
+        block = boot[start:end]
+        script = (
+            "set -uo pipefail\n"
+            f"REPO_DIR={str(REPO)!r}\n"
+            "FAILED=0\n"
+            "ok() { echo OK \"$1\"; }\n"
+            "warn() { echo WARN \"$1\"; }\n"
+            "fail() { echo FAIL \"$1\"; FAILED=1; }\n"
+            "info() { echo INFO \"$1\"; }\n"
+            + block
+            + "\nexit $FAILED\n"
+        )
+        return subprocess.run(
+            ["bash", "-c", script],
+            capture_output=True, text=True,
+            env={**os.environ, "HOME": str(home), "PI_CODING_AGENT_DIR": str(agent_dir)},
+        )
+
+    def test_install_block_copies_and_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            agent = home / ".pi" / "agent"
+            r1 = self._run_install_block(home, agent)
+            self.assertEqual(r1.returncode, 0, r1.stderr)
+            dst = agent / "prompts" / "setup-second-brain.md"
+            self.assertTrue(dst.is_file(), r1.stdout)
+            self.assertEqual(dst.read_text(), self.TEMPLATE.read_text())
+            r2 = self._run_install_block(home, agent)
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            self.assertIn("already installed", r2.stdout)
+            self.assertFalse((agent / "prompts" / "setup-second-brain.md.bak").exists())
+
+    def test_install_block_preserves_a_differing_user_file_as_bak(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            agent = home / ".pi" / "agent"
+            dst = agent / "prompts" / "setup-second-brain.md"
+            dst.parent.mkdir(parents=True)
+            dst.write_text("my own version\n")
+            r = self._run_install_block(home, agent)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("differs", r.stdout)
+            self.assertEqual((agent / "prompts" / "setup-second-brain.md.bak").read_text(),
+                             "my own version\n")
+            self.assertEqual(dst.read_text(), self.TEMPLATE.read_text())
+
+    def test_installed_template_is_what_pi_registers(self):
+        """The installed copy is byte-identical to the repo copy."""
+        installed = Path(os.environ.get("PI_CODING_AGENT_DIR", Path.home() / ".pi" / "agent")) \
+            / "prompts" / "setup-second-brain.md"
+        if not installed.is_file():
+            self.skipTest("template not installed in this environment")
+        self.assertEqual(installed.read_text(), self.TEMPLATE.read_text())
+
+
 if __name__ == "__main__":
     unittest.main()

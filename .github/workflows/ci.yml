@@ -24,7 +24,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Run unit tests
-        run: python3 tests/test_vault_ocr_backend.py
+        run: |
+          python3 tests/test_vault_ocr_backend.py
+          python3 tests/test_setup_wizard.py
 
   mcp-vault:
     runs-on: ubuntu-latest

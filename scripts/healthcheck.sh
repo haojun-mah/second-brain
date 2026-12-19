@@ -228,6 +228,13 @@ else
   bad "skills dir not found: $SKILLS_DIR"
 fi
 
+PI_PROMPT="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/prompts/setup-second-brain.md"
+if [ -f "$PI_PROMPT" ]; then
+  pass "/setup-second-brain command installed ($PI_PROMPT)"
+else
+  soft "/setup-second-brain not installed — run scripts/bootstrap.sh or copy prompts/setup-second-brain.md to ${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/prompts/"
+fi
+
 # ── 6. dashboard ─────────────────────────────────────────────────────────────
 head_ "6/6  Web dashboard (optional)"
 
