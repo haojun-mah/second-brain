@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # bootstrap.sh — one-command first-run setup for the second-brain system.
 #
-# Checks dependencies, builds the MCP server, installs the agent skills,
-# scaffolds the vault, and prints the remaining manual steps.
+# Checks dependencies, builds the MCP server, installs the agent skills and the
+# /setup-second-brain command, scaffolds the vault, and prints the remaining steps.
 #
 # Usage:
 #   ./scripts/bootstrap.sh                 # interactive, uses defaults
@@ -25,7 +25,7 @@ for arg in "$@"; do
     --yes|-y)     ASSUME_YES=1 ;;
     --vault-dir=*) VAULT_DIR="${arg#*=}" ;;
     --help|-h)
-      sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0 ;;
   esac
 done
@@ -60,7 +60,7 @@ info "hermes home: $HERMES_HOME"
 info "vault:       $VAULT_DIR"
 
 # ── 1. dependency checks ─────────────────────────────────────────────────────
-step "1/6  Checking dependencies"
+step "1/7  Checking dependencies"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
@@ -108,7 +108,7 @@ if [ "$MISSING_HARD" -ne 0 ]; then
 fi
 
 # ── 2. .env ──────────────────────────────────────────────────────────────────
-step "2/6  Environment file"
+step "2/7  Environment file"
 
 ENV_FILE="$REPO_DIR/.env"
 if [ -f "$ENV_FILE" ]; then
@@ -128,7 +128,7 @@ else
 fi
 
 # ── 3. build the MCP server ──────────────────────────────────────────────────
-step "3/6  Building the OneDrive MCP server"
+step "3/7  Building the OneDrive MCP server"
 
 MCP_DIR="$REPO_DIR/mcp-vault"
 if [ -d "$MCP_DIR" ]; then
@@ -159,7 +159,7 @@ else
 fi
 
 # ── 4. install the skills ────────────────────────────────────────────────────
-step "4/6  Installing agent skills"
+step "4/7  Installing agent skills"
 
 if [ -d "$REPO_DIR/skills" ]; then
   mkdir -p "$SKILLS_DIR"
@@ -182,7 +182,7 @@ else
 fi
 
 # ── 5. scaffold the vault ────────────────────────────────────────────────────
-step "5/6  Scaffolding the vault"
+step "5/7  Scaffolding the vault"
 
 if [ -d "$VAULT_DIR" ] && [ -n "$(ls -A "$VAULT_DIR" 2>/dev/null)" ]; then
   warn "vault already exists and is non-empty: $VAULT_DIR"
@@ -216,8 +216,44 @@ else
   fi
 fi
 
+# ── 5b. install the /setup-second-brain prompt template ──────────────────────
+step "6/7  Installing the /setup-second-brain command"
+
+PI_AGENT_DIR="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
+PI_PROMPTS_DIR="$PI_AGENT_DIR/prompts"
+PROMPT_SRC="$REPO_DIR/prompts/setup-second-brain.md"
+PROMPT_DST="$PI_PROMPTS_DIR/setup-second-brain.md"
+
+if [ -f "$PROMPT_SRC" ]; then
+  if [ -f "$PROMPT_DST" ]; then
+    if cmp -s "$PROMPT_SRC" "$PROMPT_DST"; then
+      ok "/setup-second-brain already installed ($PROMPT_DST)"
+    else
+      warn "$PROMPT_DST differs from the repo copy — keeping yours as .bak and installing the repo copy"
+      if cp "$PROMPT_DST" "$PROMPT_DST.bak" && cp "$PROMPT_SRC" "$PROMPT_DST"; then
+        chmod 644 "$PROMPT_DST"
+        ok "installed /setup-second-brain -> $PROMPT_DST (previous file kept as .bak)"
+      else
+        fail "could not install $PROMPT_DST"
+        FAILED=1
+      fi
+    fi
+  else
+    if mkdir -p "$PI_PROMPTS_DIR" && cp "$PROMPT_SRC" "$PROMPT_DST"; then
+      chmod 644 "$PROMPT_DST"
+      ok "installed /setup-second-brain -> $PROMPT_DST"
+    else
+      fail "could not install $PROMPT_DST"
+      FAILED=1
+    fi
+  fi
+  info "run /reload in a running Pi session (or start a new session) to pick up the command"
+else
+  warn "prompts/setup-second-brain.md missing from the repo — /setup-second-brain not installed"
+fi
+
 # ── 6. build the dashboard (optional) ────────────────────────────────────────
-step "6/6  Web dashboard (optional)"
+step "7/7  Web dashboard (optional)"
 
 if [ -d "$REPO_DIR/webpage" ] && [ -f "$REPO_DIR/webpage/package.json" ]; then
   if confirm "Install dashboard dependencies now?"; then
@@ -264,6 +300,11 @@ ${B}Next steps${N}
 
   5. Schedule the two cron jobs (ingester + linter):
        see docs/SETUP.md (step 6)
+
+  6. Run the setup wizard from your agent:
+       ${D}${PROMPT_DST}${N}
+     In a running Pi session type ${D}/reload${N} once (or start a new
+     session), then type ${D}/setup-second-brain${N}
 
   Full guide: docs/SETUP.md
 EOF

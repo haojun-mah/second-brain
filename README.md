@@ -12,11 +12,16 @@ filing done by something that runs on a schedule.
 
 ## Quick start
 
-**One-command setup (wizard).** Start your agent in this repo and run
+**One-command setup (wizard).** Install the slash command once — `./scripts/bootstrap.sh`
+does it for you — then start your agent in this repo and run
 
 ```
 /setup-second-brain
 ```
+
+Bootstrap copies `prompts/setup-second-brain.md` to `~/.pi/agent/prompts/`, which is what
+makes the command appear in the `/` menu. If you cloned before adding that step, copy the
+file yourself and run `/reload` in a running Pi session (or start a new session).
 
 The wizard asks one stage at a time (storage, model provider, agent host, OCR,
 credentials, vault location), shows a plan, then wires everything and verifies it with
@@ -30,7 +35,7 @@ Manual path:
 ```bash
 git clone https://github.com/haojun-mah/second-brain.git && cd second-brain
 cp .env.example .env && $EDITOR .env          # pick a backend and fill in its credentials
-./scripts/bootstrap.sh                        # deps, MCP build, skills, vault scaffold
+./scripts/bootstrap.sh                        # deps, MCP build, skills, /setup-second-brain, vault scaffold
 ./scripts/healthcheck.sh                      # backend reachable, vault layout, MCP build
 ```
 
@@ -275,6 +280,9 @@ second-brain/
 │   ├── server/                ← password-gated static server
 │   └── public/                ← graph, review UI, styles
 │
+├── prompts/                   ← Pi prompt templates (installed by bootstrap)
+│   └── setup-second-brain.md  ← becomes the /setup-second-brain slash command
+│
 ├── scripts/
 │   ├── bootstrap.sh           ← one-command first-run setup
 │   ├── healthcheck.sh         ← verify backend, layout, build
@@ -284,6 +292,7 @@ second-brain/
 │                                (local RapidOCR by default, SoCLaaS opt-in)
 │
 └── tests/
+    ├── test_setup_wizard.py
     └── test_vault_ocr_backend.py
 ```
 
